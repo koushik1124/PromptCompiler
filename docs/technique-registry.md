@@ -2,21 +2,21 @@
 
 `TechniqueRegistry` holds nine typed `TechniqueDefinition` entries validated for unique IDs, valid call/token ranges, valid incompatibility references, and an acyclic dependency graph (`detect_dependency_cycles()`).
 
-All nine techniques currently carry `implementation_status = "registered_unimplemented"`. Registering a technique defines its planning contract; it does **not** implement an executable runtime stage.
+All nine techniques now carry `implementation_status = "implemented_individual"` (individually executable inside `promptcompiler.engine`), while multi-technique composition and public execution APIs remain unimplemented (`multi_technique_composition_supported = false`, `executable = false` on `GET /api/v1/techniques`).
 
 ## Registered Techniques
 
 | ID | Kind | Calls (Min–Max) | Token Overhead | Prerequisites / Key Conditions | Incompatible With |
 | --- | --- | :---: | :---: | --- | --- |
 | `direct_prompting` | `single_prompt_transformation` | 1–1 | 0–200 | Clear unblocked objective; no multi-stage triggers | `least_to_most`, `plan_and_solve`, `self_consistency`, `chain_of_verification`, `self_refine` |
-| `meta_prompting` | `single_prompt_transformation` | 0–1 | 250–800 | Moderate/complex task, `>=2` mandatory constraints, `>=2` objectives, or structured creative scaffolding | — |
-| `dynamic_few_shot` | `single_prompt_transformation` | 0–0 | 200–1200 | Explicit demonstration examples supplied in PIR `available_context` or `provided` `input_requirements` | — |
-| `contrastive_prompting` | `single_prompt_transformation` | 0–0 | 150–500 | Negative constraints, structured output boundary, or `>=2` mandatory non-creative constraints | — |
-| `least_to_most` | `multi_stage_methodology` | 2–4 | 600–2400 | `decomposability == yes` AND `sequential_dependencies == yes` | `direct_prompting`, `plan_and_solve` |
-| `plan_and_solve` | `multi_stage_methodology` | 1–2 | 350–1200 | `decomposability == yes` with reasoning, planning, complex scope, or engineering/analysis/research | `direct_prompting`, `least_to_most` |
+| `meta_prompting` | `multi_stage_methodology` | 2–2 (1 scaffold + shared exec) | 450–1300 | Moderate/complex task, `>=2` mandatory constraints, `>=2` objectives, or structured creative scaffolding | — |
+| `dynamic_few_shot` | `single_prompt_transformation` | 0–0 incremental (1 standalone) | 200–1200 | Explicit demonstration examples supplied in PIR `available_context` or `provided` `input_requirements` | — |
+| `contrastive_prompting` | `single_prompt_transformation` | 0–0 incremental (1 standalone) | 150–500 | Negative constraints, structured output boundary, or `>=2` mandatory non-creative constraints | — |
+| `least_to_most` | `multi_stage_methodology` | 3–6 | 900–3600 | `decomposability == yes` AND `sequential_dependencies == yes` | `direct_prompting`, `plan_and_solve` |
+| `plan_and_solve` | `multi_stage_methodology` | 2–2 | 600–1800 | `decomposability == yes` with reasoning, planning, complex scope, or engineering/analysis/research | `direct_prompting`, `least_to_most` |
 | `self_consistency` | `multi_stage_methodology` | 3–6 | 1200–4500 | `reasoning_requirements == yes`, `objective_answer_comparability == yes`, NOT creative, budget `>=3` | `direct_prompting` |
-| `chain_of_verification` | `multi_stage_methodology` | 2–3 | 800–2500 | `verification_requirements == yes` OR `evidence_requirements == yes`; retrieval capability if external | `direct_prompting` |
-| `self_refine` | `multi_stage_methodology` | 2–4 | 700–2600 | Actionable quality/verification/structured criteria AND `max_refinement_iterations >= 1` | `direct_prompting` |
+| `chain_of_verification` | `multi_stage_methodology` | 4–7 (3–6 shared draft) | 1400–4500 | `verification_requirements == yes` OR `evidence_requirements == yes`; retrieval capability if external | `direct_prompting` |
+| `self_refine` | `multi_stage_methodology` | 2–5 (1–4 shared draft) | 800–3600 | Actionable quality/verification/structured criteria AND `max_refinement_iterations >= 1` | `direct_prompting` |
 
 ## Single-Prompt Transformations vs. Multi-Stage Methodologies
 

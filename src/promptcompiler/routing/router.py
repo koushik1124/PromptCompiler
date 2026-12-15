@@ -292,10 +292,10 @@ def _build_stages(
                 ),
                 depends_on=(last_gen_stage,),
                 shared_with_techniques=(),
-                estimated_calls_min=1,
-                estimated_calls_max=2,
-                estimated_tokens_min=500,
-                estimated_tokens_max=1800,
+                estimated_calls_min=3,
+                estimated_calls_max=6,
+                estimated_tokens_min=1000,
+                estimated_tokens_max=3400,
             )
         )
         last_gen_stage = "verify_and_revise"
@@ -315,9 +315,9 @@ def _build_stages(
                 depends_on=(last_gen_stage,),
                 shared_with_techniques=(),
                 estimated_calls_min=1,
-                estimated_calls_max=max(1, iters),
+                estimated_calls_max=max(1, 2 * iters),
                 estimated_tokens_min=450,
-                estimated_tokens_max=700 * max(1, iters),
+                estimated_tokens_max=1100 * max(1, iters),
             )
         )
 
@@ -342,8 +342,9 @@ def _totals_for_stages(
 
 def _default_limitations(config: RoutingConfig) -> tuple[str, ...]:
     return (
-        "Milestone 2 produces a deterministic proposed strategy plan only; execution of advanced prompting stages is not implemented.",
-        "Call and token ranges are static planning estimates rather than runtime provider guarantees.",
+        "Milestone 2 produces a deterministic proposed strategy plan only; multi-technique compiled execution remains Milestone 4.",
+        "Individual techniques are implemented in promptcompiler.engine for single-technique execution without public REST execution.",
+        "Call and token ranges are static planning estimates aligned with Milestone 3 stage counts rather than runtime provider guarantees.",
         (
             "Budget includes 1 Milestone-1 PIR analysis call."
             if config.include_analysis_in_budget

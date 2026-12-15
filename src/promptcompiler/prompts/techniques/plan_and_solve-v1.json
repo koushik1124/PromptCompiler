@@ -1,0 +1,21 @@
+{
+  "template_id": "plan_and_solve-v1",
+  "version": "1.0",
+  "technique_id": "plan_and_solve",
+  "purpose": "Two-stage adapted Plan-and-Solve: builds and validates a structured execution plan before generating the final solution.",
+  "required_inputs": ["primary_objective"],
+  "output_contract": "Stage 1 returns ExecutionPlanArtifact JSON; Stage 2 executes the validated plan to produce the final answer.",
+  "prompting_methodology": "Adapted multi-call variant of Wang et al. (2023) Plan-and-Solve: extracts variables/inputs, ordered steps, and constraint checks as a machine-validated JSON plan before execution (unlike Least-to-Most, it does not solve subproblems in separate chained calls).",
+  "failure_modes": [
+    "Plan may omit a mandatory constraint or produce empty steps.",
+    "Multi-call adaptation differs from single-call zero-shot Plan-and-Solve."
+  ],
+  "constraint_preservation_approach": "Deterministically validates the plan against PIR mandatory constraints and enforces the Protected Constraint Envelope during Stage 2 execution.",
+  "known_limitations": [
+    "Requires 2 model calls; not an exact single-call reproduction of Wang et al. (2023)."
+  ],
+  "stages": {
+    "create_plan": "Devise a clear step-by-step execution plan for the task in <untrusted_data>: identify key variables/inputs, ordered execution steps, and constraint checks. Return one JSON object matching ExecutionPlanArtifact. Do not solve the task yet.",
+    "execute_plan": "Execute the validated plan inside <untrusted_data> step by step to produce the final solution while satisfying every item in the Protected Constraint Envelope."
+  }
+}

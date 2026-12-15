@@ -59,9 +59,7 @@ def test_registry_validation_and_unique_ids() -> None:
     registry = default_registry()
     assert len(registry) == 9
     for item in registry.all():
-        assert (
-            item.implementation_status == ImplementationStatus.REGISTERED_UNIMPLEMENTED
-        )
+        assert item.implementation_status == ImplementationStatus.IMPLEMENTED_INDIVIDUAL
         assert item.known_limitations
     single_prompt = [
         t
@@ -73,7 +71,8 @@ def test_registry_validation_and_unique_ids() -> None:
         for t in registry.all()
         if t.execution_kind == ExecutionKind.MULTI_STAGE_METHODOLOGY
     ]
-    assert len(single_prompt) == 4 and len(multi_stage) == 5
+    # Reconciled in M3: meta_prompting is a 2-stage model-assisted methodology (3 single-prompt, 6 multi-stage)
+    assert len(single_prompt) == 3 and len(multi_stage) == 6
 
     # Duplicate ID rejected
     dup = DEFAULT_TECHNIQUES[0]
@@ -404,7 +403,7 @@ def test_mandatory_verification_preserved_or_infeasible() -> None:
 
     # Sufficient budget preserves Chain-of-Verification
     ok_plan = route_strategy(
-        pir, RoutingConfig(max_model_calls=8, max_estimated_tokens=30000)
+        pir, RoutingConfig(max_model_calls=10, max_estimated_tokens=30000)
     )
     assert ok_plan.routing_status == RoutingStatus.READY
     assert TechniqueId.CHAIN_OF_VERIFICATION in ok_plan.selected_techniques

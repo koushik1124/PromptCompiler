@@ -12,7 +12,7 @@ This directory holds all artifacts for Milestone 1.1 (Live Prompt Validation and
 - [prompts/variants.json](prompts/variants.json) and `prompts/*.txt`: Progressive variants (`P0`–`P4`) and leave-one-out ablations of `P4` (`P4_no_few_shot`, `P4_no_contrastive`, `P4_no_evidence`, `P4_no_clarification`).
 - [datasets/benchmark_v1.json](datasets/benchmark_v1.json): 30 manually authored cases (6 `dev` + 24 `held_out`) across 12 evaluation phenomena.
 - [configs/pilot_v1.json](configs/pilot_v1.json): Pilot run config (6 dev cases `dev-01`..`dev-06` x 5 progressive variants = 30 planned calls, `retries=0`, `max_calls=30`).
-- [configs/diagnostic_v1.json](configs/diagnostic_v1.json): Minimal 3-request diagnostic config (`P4` on `dev-01, dev-03, dev-04`, `max_calls=3`, `retries=0`, `delay_seconds=5.0`).
+- [configs/diagnostic_v1.json](configs/diagnostic_v1.json): Minimal 3-request diagnostic config (`P4` on `dev-01, dev-03, dev-04`, `max_calls=3`, `retries=0`, `delay_seconds=5.0`); executed in `results/diagnostic-v1_20261215T113509Z/` (`3` requests, `2` valid PIRs, `1` HTTP `429` rate limit, `4,313` tokens).
 - [configs/full_ablation_v1.json](configs/full_ablation_v1.json): Full ablation suite config (24 held-out cases x 9 variants = 216 planned calls).
 - `results/`: Incrementally persisted JSONL/JSON records per run (`config_snapshot.json`, `raw_results.jsonl`, `evaluations.jsonl`, `human_review.json`, `summary.json`).
 

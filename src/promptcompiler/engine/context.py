@@ -1,0 +1,301 @@
+import asyncio
+import time
+from datetime import UTC, datetime
+
+from ..providers.base import Completion, Provider, ProviderError, Usage
+from ..providers.groq import GroqProvider
+from .contracts import (
+    BudgetConsumption,
+    ExecutionBudget,
+    ExecutionEvent,
+    ExecutionStatus,
+    PromptMessage,
+)
+
+
+class ContextExecutionError(Exception):
+    def __init__(self, status: ExecutionStatus, message: str) -> None:
+        super().__init__(message)
+        self.status = status
+
+
+def estimate_tokens(text: str) -> int:
+    """Lightweight deterministic character-based input token estimate (~4 chars/token)."""
+    if not text:
+        return 0
+    return max(1, (len(text) + 3) // 4)
+
+
+def _now_utc() -> str:
+    return datetime.now(UTC).isoformat()
+
+
+class ExecutionContext:
+    """Bounded execution context enforcing request reservations, deadlines, and usage tracking."""
+
+    def __init__(
+        self,
+        provider: Provider,
+        budget: ExecutionBudget | None = None,
+    ) -> None:
+        self.provider = provider
+        self.budget = budget if budget is not None else ExecutionBudget()
+        self._lock = asyncio.Lock()
+        self._started_at = time.monotonic()
+        self._cancelled_reason: str | None = None
+        self._reserved_attempts = 0
+        self._actual_attempts = 0
+        self._logical_calls = 0
+        self._estimated_input_tokens = 0
+        self._prompt_tokens_sum = 0
+        self._completion_tokens_sum = 0
+        self._total_tokens_sum = 0
+        self._calls_with_usage = 0
+        self._calls_missing_usage = 0
+        self._events: list[ExecutionEvent] = []
+
+    def cancel(self, reason: str = "Cancelled by caller") -> None:
+        self._cancelled_reason = reason
+        self._events.append(
+            ExecutionEvent(
+                timestamp_utc=_now_utc(),
+                event_type="cancelled",
+                stage_id="context",
+                detail=reason,
+            )
+        )
+
+    @property
+    def events(self) -> tuple[ExecutionEvent, ...]:
+        return tuple(self._events)
+
+    def remaining_attempt_capacity(self) -> int:
+        return max(0, self.budget.max_provider_attempts - self._reserved_attempts)
+
+    def snapshot_budget(self) -> BudgetConsumption:
+        has_any_usage = self._calls_with_usage > 0
+        return BudgetConsumption(
+            reserved_requests=self._reserved_attempts,
+            actual_provider_attempts=self._actual_attempts,
+            logical_calls=self._logical_calls,
+            estimated_input_tokens=self._estimated_input_tokens,
+            reported_prompt_tokens=self._prompt_tokens_sum if has_any_usage else None,
+            reported_completion_tokens=(
+                self._completion_tokens_sum if has_any_usage else None
+            ),
+            reported_total_tokens=self._total_tokens_sum if has_any_usage else None,
+            calls_with_usage=self._calls_with_usage,
+            calls_missing_usage=self._calls_missing_usage,
+        )
+
+    def _check_deadline_locked(self) -> float | None:
+        if self.budget.deadline_seconds is None:
+            return self.budget.request_timeout_seconds
+        elapsed = time.monotonic() - self._started_at
+        remaining = self.budget.deadline_seconds - elapsed
+        if remaining <= 0:
+            raise ContextExecutionError(
+                ExecutionStatus.DEADLINE_EXCEEDED,
+                f"Execution deadline ({self.budget.deadline_seconds}s) exceeded",
+            )
+        return min(self.budget.request_timeout_seconds, remaining)
+
+    async def call(
+        self,
+        stage_id: str,
+        messages: tuple[PromptMessage, ...],
+        schema: dict[str, object] | None = None,
+        *,
+        temperature: float | None = None,
+    ) -> tuple[Completion, int]:
+        """Reserve capacity and invoke the underlying provider through bounded guards."""
+        system = "\n\n".join(m.content for m in messages if m.role == "system")
+        user = "\n\n".join(m.content for m in messages if m.role == "user")
+        est_input = estimate_tokens(system) + estimate_tokens(user)
+
+        async with self._lock:
+            if self._cancelled_reason is not None:
+                raise ContextExecutionError(
+                    ExecutionStatus.CANCELLED, self._cancelled_reason
+                )
+
+            timeout_cap = self._check_deadline_locked()
+
+            if (
+                self._estimated_input_tokens + est_input
+                > self.budget.max_estimated_input_tokens
+            ):
+                raise ContextExecutionError(
+                    ExecutionStatus.BUDGET_EXHAUSTED,
+                    f"Estimated input tokens ({self._estimated_input_tokens + est_input}) "
+                    f"exceed max_estimated_input_tokens ({self.budget.max_estimated_input_tokens})",
+                )
+
+            if (
+                self.budget.max_cumulative_tokens is not None
+                and self._calls_with_usage > 0
+                and self._total_tokens_sum >= self.budget.max_cumulative_tokens
+            ):
+                raise ContextExecutionError(
+                    ExecutionStatus.BUDGET_EXHAUSTED,
+                    f"Cumulative reported tokens ({self._total_tokens_sum}) reached "
+                    f"max_cumulative_tokens ({self.budget.max_cumulative_tokens})",
+                )
+
+            remaining = self.budget.max_provider_attempts - self._reserved_attempts
+            if remaining <= 0:
+                raise ContextExecutionError(
+                    ExecutionStatus.BUDGET_EXHAUSTED,
+                    f"Provider attempt budget exhausted (max_provider_attempts={self.budget.max_provider_attempts})",
+                )
+
+            configured_retries = (
+                self.provider.settings.retries
+                if isinstance(self.provider, GroqProvider)
+                else 0
+            )
+            effective_retries = min(configured_retries, remaining - 1)
+            reserved_for_call = 1 + effective_retries
+            self._reserved_attempts += reserved_for_call
+            self._logical_calls += 1
+            self._estimated_input_tokens += est_input
+            self._events.append(
+                ExecutionEvent(
+                    timestamp_utc=_now_utc(),
+                    event_type="request_reserved",
+                    stage_id=stage_id,
+                    detail=f"reserved={reserved_for_call}, est_input_tokens={est_input}",
+                )
+            )
+
+        active_provider: Provider = self.provider
+        if isinstance(self.provider, GroqProvider):
+            updates: dict[str, object] = {}
+            if effective_retries != self.provider.settings.retries:
+                updates["retries"] = effective_retries
+            if timeout_cap is not None and timeout_cap < self.provider.settings.timeout:
+                updates["timeout"] = timeout_cap
+            if (
+                temperature is not None
+                and temperature != self.provider.settings.temperature
+            ):
+                updates["temperature"] = temperature
+            if updates:
+                active_provider = GroqProvider(
+                    self.provider.settings.model_copy(update=updates),
+                    transport=self.provider.transport,
+                    jitter_fn=self.provider._jitter_fn,
+                )
+
+        effective_schema = schema if schema is not None else {}
+        try:
+            async with asyncio.timeout(timeout_cap):
+                completion = await active_provider.complete(
+                    system, user, effective_schema
+                )
+        except TimeoutError as exc:
+            async with self._lock:
+                actual_used = min(reserved_for_call, 1 + effective_retries)
+                self._actual_attempts += actual_used
+                unused = reserved_for_call - actual_used
+                if unused > 0:
+                    self._reserved_attempts -= unused
+                self._calls_missing_usage += 1
+                self._events.append(
+                    ExecutionEvent(
+                        timestamp_utc=_now_utc(),
+                        event_type="timeout",
+                        stage_id=stage_id,
+                        detail="Request or execution deadline timed out",
+                        attempt=actual_used,
+                    )
+                )
+            raise ContextExecutionError(
+                ExecutionStatus.DEADLINE_EXCEEDED
+                if (
+                    self.budget.deadline_seconds is not None
+                    and (time.monotonic() - self._started_at)
+                    >= self.budget.deadline_seconds
+                )
+                else ExecutionStatus.PROVIDER_FAILED,
+                "Provider call timed out",
+            ) from exc
+        except asyncio.CancelledError:
+            async with self._lock:
+                self._actual_attempts += 1
+                unused = max(0, reserved_for_call - 1)
+                self._reserved_attempts -= unused
+                self._cancelled_reason = self._cancelled_reason or "Task cancelled"
+                self._events.append(
+                    ExecutionEvent(
+                        timestamp_utc=_now_utc(),
+                        event_type="cancelled",
+                        stage_id=stage_id,
+                        detail=self._cancelled_reason,
+                        attempt=1,
+                    )
+                )
+            raise
+        except ProviderError as exc:
+            async with self._lock:
+                actual_used = max(1, min(reserved_for_call, exc.attempts))
+                self._actual_attempts += actual_used
+                unused = reserved_for_call - actual_used
+                if unused > 0:
+                    self._reserved_attempts -= unused
+                self._calls_missing_usage += 1
+                self._events.append(
+                    ExecutionEvent(
+                        timestamp_utc=_now_utc(),
+                        event_type="provider_error",
+                        stage_id=stage_id,
+                        detail=f"{type(exc).__name__} (category={exc.category})",
+                        attempt=actual_used,
+                    )
+                )
+            raise ContextExecutionError(
+                ExecutionStatus.PROVIDER_FAILED,
+                f"Provider failure ({exc.category}): {exc}",
+            ) from exc
+
+        async with self._lock:
+            actual_used = max(1, completion.attempts)
+            self._actual_attempts += actual_used
+            unused = reserved_for_call - actual_used
+            if unused > 0:
+                self._reserved_attempts -= unused
+
+            usage: Usage | None = completion.usage
+            if usage is not None and (
+                usage.prompt_tokens is not None
+                or usage.completion_tokens is not None
+                or usage.total_tokens is not None
+            ):
+                self._calls_with_usage += 1
+                if usage.prompt_tokens is not None:
+                    self._prompt_tokens_sum += usage.prompt_tokens
+                if usage.completion_tokens is not None:
+                    self._completion_tokens_sum += usage.completion_tokens
+                if usage.total_tokens is not None:
+                    self._total_tokens_sum += usage.total_tokens
+                elif (
+                    usage.prompt_tokens is not None
+                    and usage.completion_tokens is not None
+                ):
+                    self._total_tokens_sum += (
+                        usage.prompt_tokens + usage.completion_tokens
+                    )
+            else:
+                self._calls_missing_usage += 1
+
+            self._events.append(
+                ExecutionEvent(
+                    timestamp_utc=_now_utc(),
+                    event_type="response_received",
+                    stage_id=stage_id,
+                    detail=f"attempts={actual_used}",
+                    attempt=actual_used,
+                    usage=usage,
+                )
+            )
+            return completion, est_input

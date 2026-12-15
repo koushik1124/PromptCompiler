@@ -1,0 +1,22 @@
+{
+  "template_id": "self_refine-v1",
+  "version": "1.0",
+  "technique_id": "self_refine",
+  "purpose": "Iteratively generates an initial output, collects actionable feedback against explicit criteria, and refines within strict iteration bounds.",
+  "required_inputs": ["primary_objective"],
+  "output_contract": "Stage 1 produces initial draft; each iteration produces RefinementFeedback JSON followed by a refined text output until stopping criteria trigger.",
+  "prompting_methodology": "Adapted from Madaan et al. (2023): separates typed actionable feedback from refinement execution and halts on zero issues, no-change detection, or budget/iteration limits without using arbitrary numeric quality scores.",
+  "failure_modes": [
+    "Feedback can overlook errors shared with the generator.",
+    "Unconstrained refinement can alter mandatory constraints if not checked."
+  ],
+  "constraint_preservation_approach": "Every feedback and refinement call receives the immutable Protected Constraint Envelope and deterministic checks verify constraint retention.",
+  "known_limitations": [
+    "Consumes up to 1 + 2 * max_refinement_iterations calls."
+  ],
+  "stages": {
+    "initial_draft": "Produce a complete initial response for the task in <untrusted_data> while obeying every requirement in the Protected Constraint Envelope.",
+    "feedback": "Evaluate the current draft inside <untrusted_data> strictly against the original task requirements, success criteria, and Protected Constraint Envelope. List concrete actionable_issues and missing_constraints. Do not invent arbitrary numeric scores. Return one JSON object matching RefinementFeedback.",
+    "refine": "Revise the current draft inside <untrusted_data> to resolve every listed actionable issue while strictly preserving all requirements in the Protected Constraint Envelope."
+  }
+}

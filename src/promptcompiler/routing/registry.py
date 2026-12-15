@@ -22,6 +22,7 @@ class ExecutionKind(StrEnum):
 
 class ImplementationStatus(StrEnum):
     REGISTERED_UNIMPLEMENTED = "registered_unimplemented"
+    IMPLEMENTED_INDIVIDUAL = "implemented_individual"
 
 
 class TechniqueDefinition(Contract):
@@ -44,7 +45,7 @@ class TechniqueDefinition(Contract):
     known_limitations: tuple[str, ...]
     research_references: tuple[str, ...]
     implementation_status: ImplementationStatus = (
-        ImplementationStatus.REGISTERED_UNIMPLEMENTED
+        ImplementationStatus.IMPLEMENTED_INDIVIDUAL
     )
 
 
@@ -168,11 +169,12 @@ DEFAULT_TECHNIQUES: tuple[TechniqueDefinition, ...] = (
         id=TechniqueId.META_PROMPTING,
         version="1.0",
         name="Meta-Prompting",
-        execution_kind=ExecutionKind.SINGLE_PROMPT_TRANSFORMATION,
+        execution_kind=ExecutionKind.MULTI_STAGE_METHODOLOGY,
         methodology_description=(
-            "Synthesizes or structures task-specific prompt scaffolding (roles, "
-            "format specifications, constraint checklists) tailored to the PIR "
-            "while preserving every mandatory constraint verbatim."
+            "Two-stage model-assisted prompt scaffolding: generates structured "
+            "task-specific instructions, validates mandatory constraint preservation, "
+            "and executes under an immutable Protected Constraint Envelope (1 scaffold "
+            "prep call + shared execution call; 2 calls standalone)."
         ),
         applicable_characteristics=(
             "moderate_or_complex_task",
@@ -187,10 +189,10 @@ DEFAULT_TECHNIQUES: tuple[TechniqueDefinition, ...] = (
         incompatible_with=(),
         incompatible_conditions=("trivial_self_contained_task",),
         dependencies=(),
-        estimated_calls_min=0,
-        estimated_calls_max=1,
-        estimated_token_overhead_min=250,
-        estimated_token_overhead_max=800,
+        estimated_calls_min=2,
+        estimated_calls_max=2,
+        estimated_token_overhead_min=450,
+        estimated_token_overhead_max=1300,
         known_limitations=(
             "Adds token overhead without guaranteed gains on simple tasks.",
             "Template rewriting risks dropping edge constraints unless verified.",
@@ -269,9 +271,9 @@ DEFAULT_TECHNIQUES: tuple[TechniqueDefinition, ...] = (
         name="Least-to-Most Prompting",
         execution_kind=ExecutionKind.MULTI_STAGE_METHODOLOGY,
         methodology_description=(
-            "Decomposes a problem into ordered subproblems and solves each "
-            "subproblem sequentially, feeding earlier sub-solutions into "
-            "subsequent prompts."
+            "Decomposes a problem into ordered subproblems (1 call), validates the "
+            "dependency DAG, solves each subproblem sequentially with dependency "
+            "outputs (1..4 calls), and synthesizes the final answer (1 call)."
         ),
         applicable_characteristics=(
             "decomposable_task",
@@ -282,7 +284,7 @@ DEFAULT_TECHNIQUES: tuple[TechniqueDefinition, ...] = (
         required_capabilities=(),
         prerequisites=(
             "Task is decomposable into dependent subproblems",
-            "Sufficient multi-call execution budget",
+            "Sufficient multi-call execution budget (3..6 calls)",
         ),
         incompatible_with=(
             TechniqueId.DIRECT_PROMPTING,
@@ -293,10 +295,10 @@ DEFAULT_TECHNIQUES: tuple[TechniqueDefinition, ...] = (
             "no_sequential_subproblem_dependencies",
         ),
         dependencies=(),
-        estimated_calls_min=2,
-        estimated_calls_max=4,
-        estimated_token_overhead_min=600,
-        estimated_token_overhead_max=2400,
+        estimated_calls_min=3,
+        estimated_calls_max=6,
+        estimated_token_overhead_min=900,
+        estimated_token_overhead_max=3600,
         known_limitations=(
             "Higher latency and call cost across sequential subproblem calls.",
             "Errors in early sub-steps propagate to dependent downstream steps.",
@@ -311,9 +313,9 @@ DEFAULT_TECHNIQUES: tuple[TechniqueDefinition, ...] = (
         name="Plan-and-Solve Prompting",
         execution_kind=ExecutionKind.MULTI_STAGE_METHODOLOGY,
         methodology_description=(
-            "Separates upfront plan formulation (variables, ordered sub-tasks, "
-            "constraints) from step-by-step execution to reduce missing steps "
-            "and calculation/specification errors."
+            "Adapted two-call Plan-and-Solve: formulates a structured JSON execution "
+            "plan (variables, ordered steps, constraint checks), validates it against "
+            "PIR mandatory constraints, and executes the plan in a second call."
         ),
         applicable_characteristics=(
             "decomposable_task",
@@ -329,10 +331,10 @@ DEFAULT_TECHNIQUES: tuple[TechniqueDefinition, ...] = (
         ),
         incompatible_conditions=("trivial_single_step_task",),
         dependencies=(),
-        estimated_calls_min=1,
+        estimated_calls_min=2,
         estimated_calls_max=2,
-        estimated_token_overhead_min=350,
-        estimated_token_overhead_max=1200,
+        estimated_token_overhead_min=600,
+        estimated_token_overhead_max=1800,
         known_limitations=(
             "Redundant if combined with Least-to-Most decomposition.",
             "Planning overhead is unwarranted for simple direct prompts.",
@@ -386,9 +388,9 @@ DEFAULT_TECHNIQUES: tuple[TechniqueDefinition, ...] = (
         name="Chain-of-Verification",
         execution_kind=ExecutionKind.MULTI_STAGE_METHODOLOGY,
         methodology_description=(
-            "Generates verification questions for claims or constraints in a "
-            "draft response, answers verification checks (internally or via "
-            "available external tools), and revises unsupported claims."
+            "Generates an initial draft (1 call), plans verification questions "
+            "(1 call), answers each question independently in factored mode "
+            "(1..4 calls), and produces a revised answer with claim report (1 call)."
         ),
         applicable_characteristics=(
             "verifiable_claims_or_constraints",
@@ -406,10 +408,10 @@ DEFAULT_TECHNIQUES: tuple[TechniqueDefinition, ...] = (
             "external_verification_required_without_retrieval_capability",
         ),
         dependencies=(),
-        estimated_calls_min=2,
-        estimated_calls_max=3,
-        estimated_token_overhead_min=800,
-        estimated_token_overhead_max=2500,
+        estimated_calls_min=4,
+        estimated_calls_max=7,
+        estimated_token_overhead_min=1400,
+        estimated_token_overhead_max=4500,
         known_limitations=(
             "Internal checking alone cannot validate live external facts without retrieval.",
             "Adds verification latency and token overhead.",
@@ -424,9 +426,10 @@ DEFAULT_TECHNIQUES: tuple[TechniqueDefinition, ...] = (
         name="Self-Refine",
         execution_kind=ExecutionKind.MULTI_STAGE_METHODOLOGY,
         methodology_description=(
-            "Produces an initial output, evaluates it against actionable "
-            "feedback criteria, and applies bounded iterative revisions until "
-            "criteria are met or the iteration cap is reached."
+            "Produces an initial output (1 call), then loops through separate "
+            "typed feedback (1 call) and refinement (1 call) stages up to "
+            "max_refinement_iterations until no actionable issues remain or "
+            "no-change/budget stopping triggers."
         ),
         applicable_characteristics=(
             "actionable_quality_or_constraint_criteria",
@@ -445,9 +448,9 @@ DEFAULT_TECHNIQUES: tuple[TechniqueDefinition, ...] = (
         ),
         dependencies=(),
         estimated_calls_min=2,
-        estimated_calls_max=4,
-        estimated_token_overhead_min=700,
-        estimated_token_overhead_max=2600,
+        estimated_calls_max=5,
+        estimated_token_overhead_min=800,
+        estimated_token_overhead_max=3600,
         known_limitations=(
             "Self-critique can miss blind spots shared with initial generation.",
             "Bounded iterations increase total calls and latency.",

@@ -1,0 +1,46 @@
+{
+  "library_id": "contrastive_library",
+  "version": "1.0",
+  "pairs": [
+    {
+      "id": "pair-json-strict-01",
+      "task_category": "analysis",
+      "boundary_type": "strict_json_output",
+      "positive_example": "{\"customer_name\": \"Ada\", \"total_usd\": 420}",
+      "negative_example": "Here is the extracted JSON:\n```json\n{\"customer_name\": \"Ada\", \"total\": \"$420\"}\n```",
+      "difference_explanation": "Positive emits raw JSON with exact schema keys and numeric types; negative adds prose wrappers, markdown fences, and altered key/type formatting.",
+      "provenance": "curated_library:contrastive_library-v1",
+      "is_constructed": false
+    },
+    {
+      "id": "pair-stdlib-only-01",
+      "task_category": "software_engineering",
+      "boundary_type": "dependency_and_safety_constraint",
+      "positive_example": "Uses only Python standard library modules (e.g. time.monotonic, collections.deque) and enforces explicit boundary errors.",
+      "negative_example": "Imports third-party packages (e.g. redis or fastapi) or silently drops excess inputs without handling.",
+      "difference_explanation": "Positive obeys negative library/safety constraints; negative violates dependency restrictions or silently discards edge cases.",
+      "provenance": "curated_library:contrastive_library-v1",
+      "is_constructed": false
+    },
+    {
+      "id": "pair-word-limit-01",
+      "task_category": "writing",
+      "boundary_type": "length_and_exclusion",
+      "positive_example": "Concise prose strictly within the stated word ceiling and omitting all forbidden topics or identifiers.",
+      "negative_example": "Exceeds the word cap or includes banned identifiers/pricing details in a footnote.",
+      "difference_explanation": "Positive treats numeric limits and exclusions as hard bounds; negative leaks banned content or exceeds limits.",
+      "provenance": "curated_library:contrastive_library-v1",
+      "is_constructed": false
+    },
+    {
+      "id": "pair-format-boundary-01",
+      "task_category": "creative_video",
+      "boundary_type": "explicit_spec_preservation",
+      "positive_example": "Specifies exact requested duration, aspect ratio, lighting, and ending card without inventing unrequested camera brands or frame rates.",
+      "negative_example": "Changes aspect ratio or hallucinates camera models, lenses, or unrequested branding.",
+      "difference_explanation": "Positive honors exact visual constraints without unsupported assumptions; negative alters specs or fabricates production details.",
+      "provenance": "curated_library:contrastive_library-v1",
+      "is_constructed": false
+    }
+  ]
+}

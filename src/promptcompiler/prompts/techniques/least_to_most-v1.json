@@ -1,0 +1,22 @@
+{
+  "template_id": "least_to_most-v1",
+  "version": "1.0",
+  "technique_id": "least_to_most",
+  "purpose": "Decomposes a problem into ordered dependent subproblems, solves them sequentially with prior outputs, and synthesizes the final answer.",
+  "required_inputs": ["primary_objective"],
+  "output_contract": "Stage 1 returns DecompositionPlan JSON; Stage 2 returns SubproblemSolution JSON per subproblem; Stage 3 produces final synthesized output.",
+  "prompting_methodology": "Adapted from Zhou et al. (2022): separates decomposition, topological dependency validation, sequential subproblem solving with dependent context injection, and final synthesis.",
+  "failure_modes": [
+    "Cyclic, duplicate, or excessive subproblem decompositions.",
+    "Early subproblem errors propagate to dependent downstream steps."
+  ],
+  "constraint_preservation_approach": "Carries the Protected Constraint Envelope across decomposition, each subproblem call, and final synthesis.",
+  "known_limitations": [
+    "Requires 2 + K calls for K subproblems."
+  ],
+  "stages": {
+    "decompose": "Break the task in <untrusted_data> into an ordered list of concise, non-overlapping subproblems with explicit depends_on IDs. Return one JSON object matching the DecompositionPlan schema. Do not solve the task yet.",
+    "solve_subproblem": "Solve ONLY the target subproblem specified below using the user task context and the verified outputs of its dependency subproblems inside <untrusted_data>. Return one JSON object matching the SubproblemSolution schema.",
+    "synthesize": "Synthesize the final answer for the user's task by integrating the subproblem solutions inside <untrusted_data> while strictly satisfying every item in the Protected Constraint Envelope."
+  }
+}

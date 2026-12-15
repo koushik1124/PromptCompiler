@@ -1,0 +1,24 @@
+{
+  "template_id": "chain_of_verification-v1",
+  "version": "1.0",
+  "technique_id": "chain_of_verification",
+  "purpose": "Generates an initial draft, plans targeted verification questions, answers them independently of the draft, and revises contradicted or unresolved claims.",
+  "required_inputs": ["primary_objective"],
+  "output_contract": "Factored pipeline outputs initial draft, VerificationPlan JSON, independent VerificationAnswer JSONs, and VerificationComparison JSON with final revised answer.",
+  "prompting_methodology": "Adapted from Dhuliawala et al. (2023): supports factored independent verification calls where each verification question is answered without seeing the draft response.",
+  "failure_modes": [
+    "Internal model checking cannot verify external/live facts when retrieval is unavailable.",
+    "Verification questions may miss subtle implicit assumptions."
+  ],
+  "constraint_preservation_approach": "Explicitly blocks with unsupported_capability when external verification is mandatory without retrieval tools; preserves Protected Constraint Envelope across draft and revision.",
+  "known_limitations": [
+    "Internal model checks are explicitly labeled as internal_model_checking, never external evidence."
+  ],
+  "stages": {
+    "initial_draft": "Produce a complete initial draft for the task in <untrusted_data> while obeying the Protected Constraint Envelope.",
+    "plan_verifications": "Inspect the task and initial draft inside <untrusted_data> and generate targeted, checkable verification questions covering material factual claims and mandatory constraints. Return one JSON object matching VerificationPlan.",
+    "answer_verification_factored": "Answer the single verification question inside <untrusted_data> based strictly on the original task context and internal reasoning/constraint checking, WITHOUT assuming any prior draft answer. Never fabricate external citations or live data. Return one JSON object matching VerificationAnswer.",
+    "answer_verifications_joint": "Answer all verification questions inside <untrusted_data> independently without assuming the draft claims are true. Never fabricate external citations or live data. Return one JSON object matching JointVerificationAnswers.",
+    "compare_and_revise": "Compare the initial draft against the verification answers inside <untrusted_data>. Classify each claim as verified, contradicted, uncertain, or unresolved, and produce the revised final answer obeying the Protected Constraint Envelope. Return one JSON object matching VerificationRevision."
+  }
+}

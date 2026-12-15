@@ -633,10 +633,11 @@ def evaluate_self_refine(
         exclusion_reasons=(),
         rule_rationale=(
             "Actionable constraints or quality criteria enable bounded iterative "
-            f"critique and refinement (up to {config.max_refinement_iterations} iterations)."
+            f"critique and refinement (up to {config.max_refinement_iterations} iterations; "
+            "1 feedback + 1 refine call per iteration)."
         ),
         estimated_calls_min=2,
-        estimated_calls_max=1 + config.max_refinement_iterations,
+        estimated_calls_max=1 + 2 * config.max_refinement_iterations,
         estimated_token_overhead_min=defn.estimated_token_overhead_min,
         estimated_token_overhead_max=defn.estimated_token_overhead_max,
     )

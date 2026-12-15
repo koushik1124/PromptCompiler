@@ -153,7 +153,7 @@
         "required_external_capabilities": [],
         "execution_budget_preferences": []
       },
-      "config": {"max_model_calls": 10, "max_estimated_tokens": 30000, "max_candidate_generations": 3},
+      "config": {"max_model_calls": 12, "max_estimated_tokens": 35000, "max_candidate_generations": 3},
       "expected_status": "READY",
       "required_techniques": ["chain_of_verification"],
       "acceptable_alternative_sets": [
@@ -299,7 +299,7 @@
         "required_external_capabilities": [{"text": "Access official EU publications", "source": "inferred", "strength": "mandatory", "rationale": "Current legal sources required"}],
         "execution_budget_preferences": []
       },
-      "config": {"max_model_calls": 8, "max_estimated_tokens": 24000, "available_capabilities": ["web_search"]},
+      "config": {"max_model_calls": 10, "max_estimated_tokens": 30000, "available_capabilities": ["web_search"]},
       "expected_status": "READY",
       "required_techniques": ["chain_of_verification", "plan_and_solve"],
       "acceptable_alternative_sets": [
@@ -370,7 +370,7 @@
         "required_external_capabilities": [],
         "execution_budget_preferences": []
       },
-      "config": {"max_model_calls": 8, "max_estimated_tokens": 20000},
+      "config": {"max_model_calls": 10, "max_estimated_tokens": 25000},
       "expected_status": "READY",
       "required_techniques": ["meta_prompting", "self_refine"],
       "acceptable_alternative_sets": [
@@ -632,7 +632,7 @@
         "required_external_capabilities": [],
         "execution_budget_preferences": []
       },
-      "config": {"max_model_calls": 8, "max_estimated_tokens": 20000},
+      "config": {"max_model_calls": 10, "max_estimated_tokens": 25000},
       "expected_status": "READY",
       "required_techniques": ["chain_of_verification"],
       "acceptable_alternative_sets": [

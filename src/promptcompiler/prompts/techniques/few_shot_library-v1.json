@@ -1,0 +1,54 @@
+{
+  "library_id": "few_shot_library",
+  "version": "1.0",
+  "examples": [
+    {
+      "id": "cur-json-extract-01",
+      "task_category": "analysis",
+      "output_format": "json",
+      "input_text": "Extract product and price as JSON from: 'Purchased Notebook for 18 USD.'",
+      "output_text": "{\"product\": \"Notebook\", \"price_usd\": 18}",
+      "provenance": "curated_library:few_shot_library-v1"
+    },
+    {
+      "id": "cur-classify-01",
+      "task_category": "analysis",
+      "output_format": "json",
+      "input_text": "Classify ticket into billing, bug, or access as JSON: 'Password reset link expired immediately.'",
+      "output_text": "{\"category\": \"access\", \"confidence_note\": \"Password reset issue\"}",
+      "provenance": "curated_library:few_shot_library-v1"
+    },
+    {
+      "id": "cur-writing-email-01",
+      "task_category": "writing",
+      "output_format": "prose",
+      "input_text": "Write a concise confirmation note to a coworker after a design review.",
+      "output_text": "Hi Alex,\n\nThanks for walking through the API diagrams today. I will update the pagination section and share the revised spec tomorrow.\n\nBest,\nSam",
+      "provenance": "curated_library:few_shot_library-v1"
+    },
+    {
+      "id": "cur-code-helper-01",
+      "task_category": "software_engineering",
+      "output_format": "code",
+      "input_text": "Write a Python function returning unique items while preserving order.",
+      "output_text": "def unique_ordered(items: list[int]) -> list[int]:\n    return list(dict.fromkeys(items))",
+      "provenance": "curated_library:few_shot_library-v1"
+    },
+    {
+      "id": "cur-markdown-table-01",
+      "task_category": "analysis",
+      "output_format": "markdown",
+      "input_text": "Summarize quarterly counts Q1=12, Q2=19 as a Markdown table.",
+      "output_text": "| Quarter | Count |\n| --- | ---: |\n| Q1 | 12 |\n| Q2 | 19 |",
+      "provenance": "curated_library:few_shot_library-v1"
+    },
+    {
+      "id": "cur-translate-01",
+      "task_category": "writing",
+      "output_format": "prose",
+      "input_text": "Translate 'See you tomorrow' into French.",
+      "output_text": "À demain.",
+      "provenance": "curated_library:few_shot_library-v1"
+    }
+  ]
+}

@@ -1,0 +1,20 @@
+{
+  "template_id": "self_consistency-v1",
+  "version": "1.0",
+  "technique_id": "self_consistency",
+  "purpose": "Generates independent candidate solutions with zero cross-candidate visibility, normalizes answers, and aggregates via majority voting.",
+  "required_inputs": ["primary_objective", "comparable_answer_domain"],
+  "output_contract": "Each candidate returns CandidateAnswer JSON (concise reasoning_summary + final_answer); deterministic normalization selects consensus or reports ties.",
+  "prompting_methodology": "Adapted from Wang et al. (2022): executes N >= 3 independent candidate calls through the bounded ExecutionContext and aggregates normalized answers deterministically.",
+  "failure_modes": [
+    "Meaningless on open-ended creative outputs without canonical answers.",
+    "Model agreement does not guarantee factual correctness."
+  ],
+  "constraint_preservation_approach": "All candidate prompts enforce the identical Protected Constraint Envelope; ties and low agreement are explicitly reported.",
+  "known_limitations": [
+    "Consumes N model calls; exact sampling diversity depends on provider temperature support."
+  ],
+  "stages": {
+    "generate_candidate": "Solve the task in <untrusted_data> independently while obeying the Protected Constraint Envelope. Return one JSON object with a concise reasoning_summary and an exact final_answer."
+  }
+}

@@ -34,6 +34,7 @@ class RouteRequest(Contract):
 class TechniquesResponse(Contract):
     router_version: str
     executable: bool = False
+    multi_technique_composition_supported: bool = False
     techniques: tuple[TechniqueDefinition, ...]
 
 

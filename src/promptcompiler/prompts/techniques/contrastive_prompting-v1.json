@@ -1,0 +1,20 @@
+{
+  "template_id": "contrastive_prompting-v1",
+  "version": "1.0",
+  "technique_id": "contrastive_prompting",
+  "purpose": "Enforces strict output and negative boundaries by contrasting compliant patterns against explicit failure modes.",
+  "required_inputs": ["primary_objective", "contrastive_pairs_or_negative_constraints"],
+  "output_contract": "Task output satisfying all positive constraints while avoiding every marked failure behavior.",
+  "prompting_methodology": "Adapted from Chia et al. (2023): pairs curated or explicitly labeled constructed positive/negative contrasts with concise difference explanations.",
+  "failure_modes": [
+    "Appending irrelevant contrasts on unconstrained tasks adds noise.",
+    "Models may mimic a negative pattern if it is not clearly marked as behavior to avoid."
+  ],
+  "constraint_preservation_approach": "Labels negative examples explicitly as [UNACCEPTABLE OUTPUT TO AVOID] and wraps all examples as untrusted data beneath the Protected Constraint Envelope.",
+  "known_limitations": [
+    "Requires meaningful valid-vs-invalid boundaries; rejects unconstrained tasks with unmet_prerequisite."
+  ],
+  "stages": {
+    "execute": "Execute the user's task obeying the Protected Constraint Envelope. Review each contrastive pair carefully: follow the [ACCEPTABLE] pattern and strictly avoid every pattern marked [UNACCEPTABLE OUTPUT TO AVOID]."
+  }
+}

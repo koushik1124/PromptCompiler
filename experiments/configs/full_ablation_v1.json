@@ -1,0 +1,28 @@
+{
+  "config_version": "1.0",
+  "experiment_id": "full-ablation-v1",
+  "description": "Full held-out benchmark and leave-one-out ablation suite: 24 held-out cases x 9 variants (216 model requests before retries).",
+  "variants": [
+    "P0",
+    "P1",
+    "P2",
+    "P3",
+    "P4",
+    "P4_no_few_shot",
+    "P4_no_contrastive",
+    "P4_no_evidence",
+    "P4_no_clarification"
+  ],
+  "split": "held_out",
+  "case_ids": null,
+  "model": null,
+  "response_format": "json_object",
+  "temperature": 0.0,
+  "timeout_seconds": 30.0,
+  "retries": 1,
+  "repetitions": 1,
+  "max_calls": 216,
+  "max_tokens": 900000,
+  "delay_seconds": 0.5,
+  "rate_limit_cooldown_seconds": 2.0
+}

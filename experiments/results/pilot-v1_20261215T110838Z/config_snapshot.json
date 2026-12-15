@@ -1,0 +1,70 @@
+{
+  "config": {
+    "config_version": "1.0",
+    "experiment_id": "pilot-v1",
+    "description": "Authorized bounded pilot experiment: 6 dev cases (dev-01..dev-06) x 5 progressive variants (max 30 actual provider requests).",
+    "variants": [
+      "P0",
+      "P1",
+      "P2",
+      "P3",
+      "P4"
+    ],
+    "split": "dev",
+    "case_ids": [
+      "dev-01",
+      "dev-02",
+      "dev-03",
+      "dev-04",
+      "dev-05",
+      "dev-06"
+    ],
+    "model": "qwen/qwen3.8-27b",
+    "response_format": "json_object",
+    "temperature": 0.0,
+    "timeout_seconds": 30.0,
+    "retries": 0,
+    "repetitions": 1,
+    "max_calls": 30,
+    "max_tokens": 120000,
+    "delay_seconds": 0.5,
+    "rate_limit_cooldown_seconds": 2.0
+  },
+  "dataset_version": "1.0",
+  "dataset_sha256": "c5c144170d5f1f801acdfc4314cd2366e9b3ec18969b84e9aadfe44f41c80c56",
+  "variants": {
+    "P0": {
+      "file": "P0.txt",
+      "sha256": "bbf9151de3135bc0adcb8fa8aa1af418e117f2d9b317702a26dcc2409a02dc79"
+    },
+    "P1": {
+      "file": "P1.txt",
+      "sha256": "728c0aef63d8eaf8c49b3b2f2398c99f50882376d2052387b7ac478bdfb62be7"
+    },
+    "P2": {
+      "file": "P2.txt",
+      "sha256": "7d2f8cbdeadc0ed90554a16a198b7070e377601b54c138212b1009d40d9d5fce"
+    },
+    "P3": {
+      "file": "P3.txt",
+      "sha256": "11b184829cc540f133dc4d7ac655c79c0f0a4b7053a473a7e1c7410cb777569e"
+    },
+    "P4": {
+      "file": "P4.txt",
+      "sha256": "d76e019e629e652c57c1c7c166834d96ee0e6f0f603220b1943c5cc7e8a94b5e"
+    }
+  },
+  "provider": "groq",
+  "model": "qwen/qwen3.8-27b",
+  "actual_settings": {
+    "response_format": "json_object",
+    "temperature": 0.0,
+    "timeout_seconds": 30.0,
+    "retries": 0,
+    "repetitions": 1,
+    "max_calls": 30,
+    "max_tokens": 120000
+  },
+  "determinism_disclaimer": "Model generation is not assumed deterministic even when temperature=0.0; provider serving infrastructure, batching, and hardware floating-point order can still produce variation across runs.",
+  "started_at_utc": "20261215T110838Z"
+}

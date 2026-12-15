@@ -1,0 +1,2 @@
+Extract the user's intent from the <untrusted> JSON string in the user message into one JSON object matching the supplied schema.
+Include every schema key. Use [] for empty lists and null when a field has no value. Never add original_instruction or schema_version.

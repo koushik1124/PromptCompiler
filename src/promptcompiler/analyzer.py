@@ -29,24 +29,36 @@ class Analysis(Contract):
     execution: Metadata
 
 
-async def analyze(request: Request, provider: Provider) -> Analysis:
+def build_messages(
+    request: Request, template: str = TEMPLATE
+) -> tuple[str, str, dict[str, object]]:
+    """Build system message, untrusted user message, and Extraction JSON schema."""
     schema = Extraction.model_json_schema()
-    system = TEMPLATE + "\nJSON Schema\n" + json.dumps(schema, separators=(",", ":"))
+    system = template + "\nJSON Schema\n" + json.dumps(schema, separators=(",", ":"))
     encoded = (
         json.dumps(request.instruction).replace("<", "\\u003c").replace(">", "\\u003e")
     )
-    result = await provider.complete(
-        system, f"<untrusted>{encoded}</untrusted>", schema
+    return system, f"<untrusted>{encoded}</untrusted>", schema
+
+
+def parse_extraction(request: Request, content: str) -> tuple[Extraction, PIR]:
+    """Validate raw JSON text against Extraction first, then full PIR invariants."""
+    extraction = Extraction.model_validate_json(content)
+    pir = PIR.model_validate(
+        {
+            **extraction.model_dump(),
+            "schema_version": "1.0",
+            "original_instruction": request.instruction,
+        }
     )
+    return extraction, pir
+
+
+async def analyze(request: Request, provider: Provider) -> Analysis:
+    system, user, schema = build_messages(request, TEMPLATE)
+    result = await provider.complete(system, user, schema)
     try:
-        extraction = Extraction.model_validate_json(result.content)
-        pir = PIR.model_validate(
-            {
-                **extraction.model_dump(),
-                "schema_version": "1.0",
-                "original_instruction": request.instruction,
-            }
-        )
+        _, pir = parse_extraction(request, result.content)
     except ValidationError:
         raise InvalidOutput() from None
     questions = tuple(a.question for a in pir.ambiguities if a.question is not None)

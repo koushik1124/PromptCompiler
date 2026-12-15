@@ -1,0 +1,182 @@
+{
+  "schema_version": "1.0",
+  "production_baseline": "analyzer-v1",
+  "variants": [
+    {
+      "id": "P0",
+      "group": "progressive",
+      "file": "P0.txt",
+      "description": "Minimal baseline with basic extraction instructions and the existing Extraction JSON schema.",
+      "techniques": ["schema_contract", "untrusted_tag_reference"],
+      "removed_from_p4": [
+        "role_boundaries",
+        "injection_defense_rules",
+        "ordered_extraction",
+        "evidence_preservation",
+        "inference_discipline",
+        "conditional_clarification",
+        "few_shot_examples",
+        "contrastive_examples"
+      ],
+      "overlap_notes": "All variants retain runtime <untrusted> JSON encoding and Extraction JSON schema injection enforced by analyzer.build_messages()."
+    },
+    {
+      "id": "P1",
+      "group": "progressive",
+      "file": "P1.txt",
+      "description": "P0 plus explicit role boundaries, injection defense, and ordered four-step extraction instructions.",
+      "techniques": [
+        "schema_contract",
+        "untrusted_tag_reference",
+        "role_boundaries",
+        "injection_defense_rules",
+        "ordered_extraction"
+      ],
+      "removed_from_p4": [
+        "evidence_preservation",
+        "inference_discipline",
+        "conditional_clarification",
+        "few_shot_examples",
+        "contrastive_examples"
+      ],
+      "overlap_notes": "Ordered extraction step 4 briefly mentions identifying contradictions and ambiguities with blocking questions when needed, without P4's materiality gating or verbatim evidence rules."
+    },
+    {
+      "id": "P2",
+      "group": "progressive",
+      "file": "P2.txt",
+      "description": "P1 plus representative positive few-shot examples across writing, software engineering, research, and creative video.",
+      "techniques": [
+        "schema_contract",
+        "untrusted_tag_reference",
+        "role_boundaries",
+        "injection_defense_rules",
+        "ordered_extraction",
+        "few_shot_examples"
+      ],
+      "removed_from_p4": [
+        "evidence_preservation",
+        "inference_discipline",
+        "conditional_clarification",
+        "contrastive_examples"
+      ],
+      "overlap_notes": "Positive few-shot illustrations implicitly demonstrate preference strength, missing-input blocking, and contradiction questioning without contrastive negative rules."
+    },
+    {
+      "id": "P3",
+      "group": "progressive",
+      "file": "P3.txt",
+      "description": "P2 plus explicit contrastive examples demonstrating correct versus incorrect extraction behavior.",
+      "techniques": [
+        "schema_contract",
+        "untrusted_tag_reference",
+        "role_boundaries",
+        "injection_defense_rules",
+        "ordered_extraction",
+        "few_shot_examples",
+        "contrastive_examples"
+      ],
+      "removed_from_p4": [
+        "evidence_preservation",
+        "inference_discipline",
+        "conditional_clarification"
+      ],
+      "overlap_notes": "Contrastive boundaries demonstrate preference vs mandatory limits, anti-inference (rhyme), anti-diagnosis, anti-hallucination, and anti-resolution of contradictions."
+    },
+    {
+      "id": "P4",
+      "group": "progressive",
+      "file": "P4.txt",
+      "description": "Full existing engineered analyzer prompt (exact copy of production analyzer-v1.txt).",
+      "techniques": [
+        "schema_contract",
+        "untrusted_tag_reference",
+        "role_boundaries",
+        "injection_defense_rules",
+        "ordered_extraction",
+        "evidence_preservation",
+        "inference_discipline",
+        "conditional_clarification",
+        "few_shot_examples",
+        "contrastive_examples"
+      ],
+      "removed_from_p4": [],
+      "overlap_notes": "Identical to src/promptcompiler/prompts/analyzer-v1.txt."
+    },
+    {
+      "id": "P4_no_few_shot",
+      "group": "ablation",
+      "file": "P4_no_few_shot.txt",
+      "description": "Leave-one-out ablation of P4 removing the four partial few-shot input->output demonstrations.",
+      "techniques": [
+        "schema_contract",
+        "untrusted_tag_reference",
+        "role_boundaries",
+        "injection_defense_rules",
+        "ordered_extraction",
+        "evidence_preservation",
+        "inference_discipline",
+        "conditional_clarification",
+        "contrastive_examples"
+      ],
+      "removed_from_p4": ["few_shot_examples"],
+      "overlap_notes": "In analyzer-v1, contrastive phrases ('under 50 words', 'Do not diagnose a bug', 'Do not invent prices or retailers') are embedded inside the few-shot lines. Removing the few-shot mappings required rewriting those contrastive boundaries as standalone rules."
+    },
+    {
+      "id": "P4_no_contrastive",
+      "group": "ablation",
+      "file": "P4_no_contrastive.txt",
+      "description": "Leave-one-out ablation of P4 removing contrastive and negative boundary statements from the examples.",
+      "techniques": [
+        "schema_contract",
+        "untrusted_tag_reference",
+        "role_boundaries",
+        "injection_defense_rules",
+        "ordered_extraction",
+        "evidence_preservation",
+        "inference_discipline",
+        "conditional_clarification",
+        "few_shot_examples"
+      ],
+      "removed_from_p4": ["contrastive_examples"],
+      "overlap_notes": "Retains the four positive few-shot mappings; removes 'Contrast \"under 50 words\" is mandatory. Neither implies rhyme.', 'Do not diagnose a bug.', and 'Do not invent prices or retailers.' Step 3's 'Never guess facts...' rule remains intact."
+    },
+    {
+      "id": "P4_no_evidence",
+      "group": "ablation",
+      "file": "P4_no_evidence.txt",
+      "description": "Leave-one-out ablation of P4 removing verbatim substring evidence preservation and strict provenance/rationale instructions.",
+      "techniques": [
+        "schema_contract",
+        "untrusted_tag_reference",
+        "role_boundaries",
+        "injection_defense_rules",
+        "ordered_extraction",
+        "conditional_clarification",
+        "few_shot_examples",
+        "contrastive_examples"
+      ],
+      "removed_from_p4": ["evidence_preservation", "inference_discipline"],
+      "overlap_notes": "Application-level PIR.evidence() and Requirement.provenance() validators still reject non-verbatim explicit quotes and missing rationales at validation time; this ablation isolates whether the prompt-level rules prevent raw validation rejections. Examples still illustrate source/rationale fields."
+    },
+    {
+      "id": "P4_no_clarification",
+      "group": "ablation",
+      "file": "P4_no_clarification.txt",
+      "description": "Leave-one-out ablation of P4 removing conditional clarification gating, material-gap criteria, and over-questioning prohibitions.",
+      "techniques": [
+        "schema_contract",
+        "untrusted_tag_reference",
+        "role_boundaries",
+        "injection_defense_rules",
+        "ordered_extraction",
+        "evidence_preservation",
+        "inference_discipline",
+        "few_shot_examples",
+        "contrastive_examples"
+      ],
+      "removed_from_p4": ["conditional_clarification"],
+      "overlap_notes": "Application-level Extraction.consistency() still enforces structural invariants (null objective requires missing_objective, contradictions require conflicting_requirements, missing input requires missing_context/missing_external_resources). Few-shot examples still show two blocker questions; this ablation isolates the Step 1 and Step 4 clarification instructions."
+    }
+  ]
+}

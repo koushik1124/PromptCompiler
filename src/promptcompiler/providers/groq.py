@@ -58,6 +58,8 @@ class GroqProvider:
                 {"role": "user", "content": user},
             ],
         }
+        if cfg.temperature is not None:
+            body["temperature"] = cfg.temperature
         if cfg.response_format == "json_schema":
             body["response_format"] = {
                 "type": "json_schema",

@@ -1,0 +1,13 @@
+.venv/
+.python/
+.uv-cache/
+.env
+.env.*
+!.env.example
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.*_cache/
+.coverage

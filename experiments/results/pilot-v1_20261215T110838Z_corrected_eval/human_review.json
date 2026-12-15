@@ -1,0 +1,47 @@
+[
+  {
+    "experiment_id": "pilot-v1",
+    "variant_id": "P4",
+    "case_id": "dev-02",
+    "repetition": 1,
+    "instruction": "Summarize the quarterly report in under 200 words, preferably using bullet points.",
+    "reasons": [
+      "Inferred, derived, or assumed items require independent human review"
+    ],
+    "unmatched_expected_mandatory": [],
+    "unmatched_predicted_mandatory": [],
+    "unmatched_expected_preferences": [],
+    "unmatched_predicted_preferences": [],
+    "strength_mismatches": [],
+    "unmatched_contradictions": [],
+    "inferred_requirements": [
+      "success_criterion: The summary is under 200 words. (Explicit constraint.)",
+      "success_criterion: The summary uses bullet points. (Explicit preference.)"
+    ],
+    "derived_output_requirements": [
+      "output_requirement [mandatory]: Summary of the quarterly report (The objective is to summarize the report.)"
+    ],
+    "derived_verification_requirements": [
+      "verification_requirement [mandatory]: Count the words in the summary to ensure it is under 200. (To verify the explicit word count constraint.)"
+    ],
+    "novel_inferences_and_assumptions": [
+      "success_criterion: The summary is under 200 words. (Explicit constraint.)",
+      "success_criterion: The summary uses bullet points. (Explicit preference.)",
+      "output_requirement [mandatory]: Summary of the quarterly report (The objective is to summarize the report.)",
+      "verification_requirement [mandatory]: Count the words in the summary to ensure it is under 200. (To verify the explicit word count constraint.)"
+    ],
+    "predicted_ambiguities": [
+      {
+        "category": "missing_context",
+        "detail": "The quarterly report content is not provided.",
+        "blocking": true,
+        "question": "Please provide the text or file of the quarterly report to summarize."
+      }
+    ],
+    "questions": [
+      "Please provide the text or file of the quarterly report to summarize."
+    ],
+    "reviewer_decision": "pending",
+    "reviewer_notes": ""
+  }
+]

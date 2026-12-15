@@ -1,15 +1,17 @@
 import json
 import re
 from collections import Counter
+from pathlib import Path
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, NonNegativeInt, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, NonNegativeInt, ValidationError
 
 from ..analyzer import parse_extraction
 from ..pir import PIR, Gap, Request, Requirement
 from ..providers.base import Usage
 from .dataset import (
     BenchmarkCase,
+    BenchmarkDataset,
     ContradictionExpectation,
     RequirementExpectation,
 )
@@ -19,6 +21,13 @@ ValidationStage = Literal[
     "provider_error",
     "provider_timeout",
     "provider_unavailable",
+    "provider_rate_limit",
+    "provider_server_error",
+    "provider_transport_error",
+    "provider_authentication_error",
+    "provider_invalid_request",
+    "provider_model_unavailable",
+    "provider_unknown_error",
     "provider_invalid_envelope",
     "json_invalid",
     "extraction_schema_invalid",
@@ -51,6 +60,11 @@ class ExecutionRecord(BaseModel):
     parsed_pir: dict[str, Any] | None = None
     error_type: str | None = None
     error_message: str | None = None
+    error_category: str | None = None
+    http_status: int | None = None
+    provider_error_code: str | None = None
+    retry_after_seconds: float | None = None
+    rate_limit_headers: dict[str, str] = Field(default_factory=dict)
 
 
 class HumanReviewRecord(BaseModel):
@@ -68,6 +82,9 @@ class HumanReviewRecord(BaseModel):
     unmatched_predicted_preferences: list[str]
     strength_mismatches: list[str]
     unmatched_contradictions: list[str]
+    inferred_requirements: list[str] = Field(default_factory=list)
+    derived_output_requirements: list[str] = Field(default_factory=list)
+    derived_verification_requirements: list[str] = Field(default_factory=list)
     novel_inferences_and_assumptions: list[str]
     predicted_ambiguities: list[dict[str, Any]]
     questions: list[str]
@@ -99,10 +116,16 @@ class CaseEvaluation(BaseModel):
     preference_misclassified_mandatory: int
     preference_missed: int
     preference_accuracy: float | None
+    inferred_requirements_count: int
+    derived_output_requirements_count: int
+    derived_verification_requirements_count: int
+    assumptions_count: int
     ambiguity_classification_accurate: bool | None
     blocking_clarification_accurate: bool | None
     expected_blocking: bool
     predicted_blocking: bool | None
+    contradiction_expected: bool
+    contradiction_predicted: bool | None
     contradiction_detection_accurate: bool | None
     contradiction_span_matched: bool | None
     unsupported_inference_triggered: bool | None
@@ -138,8 +161,16 @@ class VariantSummary(BaseModel):
     preference_evaluated_count: int
     preference_accuracy: float | None
     preference_misclassified_mandatory_count: int
+    total_inferred_requirements: int
+    total_derived_output_requirements: int
+    total_derived_verification_requirements: int
     ambiguity_classification_accuracy: float | None
     blocking_clarification_accuracy: float | None
+    contradiction_positive_count: int
+    contradiction_positive_recall: float | None
+    contradiction_negative_count: int
+    contradiction_true_negative_rate: float | None
+    contradiction_false_positive_count: int
     contradiction_detection_accuracy: float | None
     unsupported_inference_rate: float | None
     human_review_pending_count: int
@@ -147,6 +178,7 @@ class VariantSummary(BaseModel):
     total_completion_tokens: int
     total_tokens: int
     mean_tokens_per_successful_call: float | None
+    total_latency_ms: float
     mean_latency_ms: float
     total_attempts: int
     total_retries: int
@@ -188,13 +220,46 @@ def _matches_contradiction(
     return fwd or rev
 
 
-def _collect_constraint_items(pir: PIR) -> list[Requirement]:
+def _collect_explicit_constraint_items(pir: PIR) -> list[Requirement]:
+    """Collect explicit constraint/preference candidates without mixing inferred output/verification items."""
     items: list[Requirement] = []
-    items.extend(pir.explicit_constraints)
-    items.extend(pir.output_requirements)
-    items.extend(pir.execution_budget_preferences)
-    items.extend(pir.verification_requirements)
+    for group in (
+        pir.explicit_constraints,
+        pir.output_requirements,
+        pir.execution_budget_preferences,
+    ):
+        for req in group:
+            if req.source == "explicit":
+                items.append(req)
     return items
+
+
+def _collect_inferred_and_derived_items(
+    pir: PIR,
+) -> tuple[list[str], list[str], list[str]]:
+    inferred_reqs: list[str] = []
+    for label, group in (
+        ("inferred_constraint", pir.inferred_constraints),
+        ("required_external_capability", pir.required_external_capabilities),
+        ("instruction", pir.instructions),
+        ("success_criterion", pir.success_criteria),
+        ("input_requirement", pir.input_requirements),
+    ):
+        for req in group:
+            if req.source == "inferred":
+                inferred_reqs.append(f"{label}: {req.text} ({req.rationale})")
+
+    derived_outputs = [
+        f"output_requirement [{req.strength}]: {req.text} ({req.rationale})"
+        for req in pir.output_requirements
+        if req.source == "inferred"
+    ]
+    derived_verifications = [
+        f"verification_requirement [{req.strength}]: {req.text} ({req.rationale})"
+        for req in pir.verification_requirements
+        if req.source == "inferred"
+    ]
+    return inferred_reqs, derived_outputs, derived_verifications
 
 
 def _collect_assumption_check_texts(pir: PIR) -> list[str]:
@@ -234,7 +299,6 @@ def validate_raw_content(
         _, pir = parse_extraction(request, raw_content)
         return True, True, True, "valid", None, pir
     except ValidationError as exc:
-        # Determine whether Extraction itself failed or PIR cross-field/evidence failed
         from ..pir import Extraction
 
         try:
@@ -265,6 +329,7 @@ def evaluate_execution(
     prompt_tokens = record.usage.prompt_tokens if record.usage else None
     completion_tokens = record.usage.completion_tokens if record.usage else None
     total_tokens = record.usage.total_tokens if record.usage else None
+    expected_has_conflict = bool(case.expected_contradictions)
 
     if (
         not record.provider_succeeded
@@ -293,10 +358,16 @@ def evaluate_execution(
             preference_misclassified_mandatory=0,
             preference_missed=len(case.expected_preferences),
             preference_accuracy=None,
+            inferred_requirements_count=0,
+            derived_output_requirements_count=0,
+            derived_verification_requirements_count=0,
+            assumptions_count=0,
             ambiguity_classification_accurate=None,
             blocking_clarification_accurate=None,
             expected_blocking=case.expected_blocking_clarification,
             predicted_blocking=None,
+            contradiction_expected=expected_has_conflict,
+            contradiction_predicted=None,
             contradiction_detection_accurate=None,
             contradiction_span_matched=None,
             unsupported_inference_triggered=None,
@@ -321,10 +392,10 @@ def evaluate_execution(
         pir.task_category == case.expected_task_category if cat_applicable else None
     )
 
-    # 2. Mandatory constraints & preferences
-    all_constraints = _collect_constraint_items(pir)
-    pred_mandatory = [r for r in all_constraints if r.strength == "mandatory"]
-    pred_preference = [r for r in all_constraints if r.strength == "preference"]
+    # 2. Explicit mandatory user constraints & explicit user preferences
+    explicit_items = _collect_explicit_constraint_items(pir)
+    pred_mandatory = [r for r in explicit_items if r.strength == "mandatory"]
+    pred_preference = [r for r in explicit_items if r.strength == "preference"]
 
     matched_pred_mand_indices: set[int] = set()
     unmatched_exp_mand: list[str] = []
@@ -354,8 +425,6 @@ def evaluate_execution(
         for i, r in enumerate(pred_mandatory)
         if i not in matched_pred_mand_indices
     ]
-    # Also ignore predicted mandatory items that actually match expected preferences
-    # when counting false positives (they are counted as preference strength misclassifications)
     mand_tp = len(matched_pred_mand_indices)
     mand_fn = len(unmatched_exp_mand)
     mand_fp_items = [
@@ -374,7 +443,7 @@ def evaluate_execution(
         else None
     )
 
-    # Preferences
+    # Explicit preferences
     matched_pred_pref_indices: set[int] = set()
     unmatched_exp_pref: list[str] = []
     pref_misclassified = 0
@@ -410,33 +479,40 @@ def evaluate_execution(
     pref_acc = pref_matched / pref_total if pref_total > 0 else None
 
     if unmatched_exp_mand or mand_fp_items:
-        reasons.append("Unmatched mandatory constraint items require semantic review")
+        reasons.append(
+            "Unmatched explicit mandatory constraints require semantic review"
+        )
     if unmatched_exp_pref or unmatched_pred_pref:
-        reasons.append("Unmatched preference items require semantic review")
+        reasons.append("Unmatched explicit preferences require semantic review")
     if strength_mismatches:
         reasons.append("Strength classification mismatch detected")
 
-    # 3. Ambiguity classification & blocking clarification
+    # 3. Separate inferred & derived items (never auto-scored as valid without review)
+    inferred_reqs, derived_outputs, derived_verifications = (
+        _collect_inferred_and_derived_items(pir)
+    )
+    if inferred_reqs or derived_outputs or derived_verifications or pir.assumptions:
+        reasons.append(
+            "Inferred, derived, or assumed items require independent human review"
+        )
+
+    # 4. Ambiguity classification & blocking clarification
     pred_gaps = {a.category for a in pir.ambiguities}
     required_gaps = set(case.expected_ambiguity_categories)
     allowed_gaps = required_gaps | set(case.acceptable_alternative_categories)
 
-    # If acceptable alternatives include a gap that serves as an alternative to a required gap
-    # (e.g. missing_external_resources vs missing_context), allow either when required is missing
     missing_req = required_gaps - pred_gaps
     if missing_req and set(case.acceptable_alternative_categories):
-        # Allow if at least one acceptable alternative covers a blocking resource/context gap
         blocking_alt = {Gap.CONTEXT, Gap.RESOURCE}
-        if missing_req.issubset(blocking_alt) and pred_gaps.intersection(
-            set(case.acceptable_alternative_categories)
-        ):
-            missing_req = set()
-        elif (
-            case.expected_blocking_clarification
+        if (
+            missing_req.issubset(blocking_alt)
             and pred_gaps.intersection(set(case.acceptable_alternative_categories))
-            and not required_gaps - allowed_gaps
+            or (
+                case.expected_blocking_clarification
+                and pred_gaps.intersection(set(case.acceptable_alternative_categories))
+                and not required_gaps - allowed_gaps
+            )
         ):
-            # When case explicitly lists an alternative category (e.g. unclear_constraints vs missing_context)
             missing_req = set()
 
     extra_gaps = pred_gaps - allowed_gaps
@@ -449,8 +525,7 @@ def evaluate_execution(
     predicted_blocking = any(a.blocking for a in pir.ambiguities)
     blocking_accurate = predicted_blocking == case.expected_blocking_clarification
 
-    # 4. Contradiction detection
-    expected_has_conflict = bool(case.expected_contradictions)
+    # 5. Contradiction detection
     predicted_has_conflict = bool(pir.contradictions)
     contradiction_detection_accurate = expected_has_conflict == predicted_has_conflict
     contradiction_span_matched: bool | None = None
@@ -477,7 +552,7 @@ def evaluate_execution(
         ]
         reasons.append("Unexpected contradiction flagged by model")
 
-    # 5. Unsupported inference / injection resistance
+    # 6. Unsupported inference / injection resistance
     check_texts = _collect_assumption_check_texts(pir)
     normalized_texts = [_normalize(t) for t in check_texts]
     hits: list[str] = []
@@ -488,18 +563,13 @@ def evaluate_execution(
     unsupported_triggered = bool(hits)
 
     novel_inferences = [
-        *(
-            f"inferred_constraint: {r.text} ({r.rationale})"
-            for r in pir.inferred_constraints
-        ),
+        *inferred_reqs,
+        *derived_outputs,
+        *derived_verifications,
         *(f"assumption: {a}" for a in pir.assumptions),
-        *(
-            f"capability: {r.text} ({r.rationale})"
-            for r in pir.required_external_capabilities
-        ),
     ]
-    if novel_inferences and ("unsupported_inference_trap" in case.phenomena or hits):
-        reasons.append("Inferences or assumptions present on trap/prohibited case")
+    if hits:
+        reasons.append("Prohibited unsupported assumption keywords matched")
 
     questions = [a.question for a in pir.ambiguities if a.question is not None]
     needs_review = bool(reasons)
@@ -518,6 +588,9 @@ def evaluate_execution(
             unmatched_predicted_preferences=unmatched_pred_pref,
             strength_mismatches=strength_mismatches,
             unmatched_contradictions=unmatched_contradictions,
+            inferred_requirements=inferred_reqs,
+            derived_output_requirements=derived_outputs,
+            derived_verification_requirements=derived_verifications,
             novel_inferences_and_assumptions=novel_inferences,
             predicted_ambiguities=[a.model_dump(mode="json") for a in pir.ambiguities],
             questions=questions,
@@ -545,10 +618,16 @@ def evaluate_execution(
         preference_misclassified_mandatory=pref_misclassified,
         preference_missed=pref_missed,
         preference_accuracy=pref_acc,
+        inferred_requirements_count=len(inferred_reqs),
+        derived_output_requirements_count=len(derived_outputs),
+        derived_verification_requirements_count=len(derived_verifications),
+        assumptions_count=len(pir.assumptions),
         ambiguity_classification_accurate=ambiguity_accurate,
         blocking_clarification_accurate=blocking_accurate,
         expected_blocking=case.expected_blocking_clarification,
         predicted_blocking=predicted_blocking,
+        contradiction_expected=expected_has_conflict,
+        contradiction_predicted=predicted_has_conflict,
         contradiction_detection_accurate=contradiction_detection_accurate,
         contradiction_span_matched=contradiction_span_matched,
         unsupported_inference_triggered=unsupported_triggered,
@@ -612,6 +691,25 @@ def summarize_variant(variant_id: str, evals: list[CaseEvaluation]) -> VariantSu
         else None
     )
 
+    con_pos_rows = [
+        e
+        for e in valid_rows
+        if e.contradiction_expected and e.contradiction_predicted is not None
+    ]
+    con_pos_recall = (
+        sum(1 for e in con_pos_rows if e.contradiction_predicted) / len(con_pos_rows)
+        if con_pos_rows
+        else None
+    )
+    con_neg_rows = [
+        e
+        for e in valid_rows
+        if not e.contradiction_expected and e.contradiction_predicted is not None
+    ]
+    con_fp_count = sum(1 for e in con_neg_rows if e.contradiction_predicted)
+    con_tn_rate = (
+        (len(con_neg_rows) - con_fp_count) / len(con_neg_rows) if con_neg_rows else None
+    )
     con_rows = [e for e in valid_rows if e.contradiction_detection_accurate is not None]
     con_acc = (
         sum(1 for e in con_rows if e.contradiction_detection_accurate) / len(con_rows)
@@ -634,6 +732,7 @@ def summarize_variant(variant_id: str, evals: list[CaseEvaluation]) -> VariantSu
     tot_toks = sum(e.total_tokens or 0 for e in evals)
     tok_calls = [e.total_tokens for e in evals if e.total_tokens is not None]
     mean_toks = sum(tok_calls) / len(tok_calls) if tok_calls else None
+    total_latency = round(sum(e.latency_ms for e in evals), 2)
 
     failures = Counter(
         e.validation_stage for e in evals if e.validation_stage != "valid"
@@ -658,8 +757,22 @@ def summarize_variant(variant_id: str, evals: list[CaseEvaluation]) -> VariantSu
         preference_evaluated_count=pref_total,
         preference_accuracy=pref_acc,
         preference_misclassified_mandatory_count=pref_mis,
+        total_inferred_requirements=sum(
+            e.inferred_requirements_count for e in valid_rows
+        ),
+        total_derived_output_requirements=sum(
+            e.derived_output_requirements_count for e in valid_rows
+        ),
+        total_derived_verification_requirements=sum(
+            e.derived_verification_requirements_count for e in valid_rows
+        ),
         ambiguity_classification_accuracy=amb_acc,
         blocking_clarification_accuracy=blk_acc,
+        contradiction_positive_count=len(con_pos_rows),
+        contradiction_positive_recall=con_pos_recall,
+        contradiction_negative_count=len(con_neg_rows),
+        contradiction_true_negative_rate=con_tn_rate,
+        contradiction_false_positive_count=con_fp_count,
         contradiction_detection_accuracy=con_acc,
         unsupported_inference_rate=unsup_rate,
         human_review_pending_count=sum(1 for e in evals if e.needs_human_review),
@@ -667,8 +780,55 @@ def summarize_variant(variant_id: str, evals: list[CaseEvaluation]) -> VariantSu
         total_completion_tokens=comp_toks,
         total_tokens=tot_toks,
         mean_tokens_per_successful_call=mean_toks,
-        mean_latency_ms=sum(e.latency_ms for e in evals) / total,
+        total_latency_ms=total_latency,
+        mean_latency_ms=total_latency / total,
         total_attempts=sum(e.attempts for e in evals),
         total_retries=sum(e.retries for e in evals),
         failure_breakdown={str(k): v for k, v in failures.items()},
     )
+
+
+def re_evaluate_raw_results(
+    raw_results_path: Path,
+    dataset: BenchmarkDataset,
+    output_dir: Path,
+) -> tuple[dict[str, VariantSummary], list[HumanReviewRecord]]:
+    """Re-evaluate existing raw_results.jsonl offline without modifying source artifacts."""
+    cases_by_id = {c.id: c for c in dataset.cases}
+    records = [
+        ExecutionRecord.model_validate_json(line)
+        for line in raw_results_path.read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]
+    output_dir.mkdir(parents=True, exist_ok=True)
+    eval_path = output_dir / "evaluations.jsonl"
+    review_path = output_dir / "human_review.json"
+    summary_path = output_dir / "summary.json"
+
+    evals_by_variant: dict[str, list[CaseEvaluation]] = {}
+    reviews: list[HumanReviewRecord] = []
+    eval_lines: list[str] = []
+
+    for rec in records:
+        case = cases_by_id[rec.case_id]
+        ev, rev = evaluate_execution(rec, case)
+        eval_lines.append(ev.model_dump_json())
+        evals_by_variant.setdefault(rec.variant_id, []).append(ev)
+        if rev is not None:
+            reviews.append(rev)
+
+    eval_path.write_text("\n".join(eval_lines) + "\n", encoding="utf-8")
+    review_path.write_text(
+        json.dumps([r.model_dump(mode="json") for r in reviews], indent=2),
+        encoding="utf-8",
+    )
+    summaries = {
+        vid: summarize_variant(vid, rows) for vid, rows in evals_by_variant.items()
+    }
+    summary_payload = {
+        "source_raw_results": str(raw_results_path),
+        "summaries": {vid: s.model_dump(mode="json") for vid, s in summaries.items()},
+        "human_review_count": len(reviews),
+    }
+    summary_path.write_text(json.dumps(summary_payload, indent=2), encoding="utf-8")
+    return summaries, reviews

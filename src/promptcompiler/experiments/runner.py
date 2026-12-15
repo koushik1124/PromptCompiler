@@ -1,7 +1,6 @@
 import argparse
 import asyncio
 import json
-import os
 import sys
 import time
 from datetime import UTC, datetime
@@ -11,14 +10,21 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from ..analyzer import build_messages
-from ..config import Settings
+from ..config import Settings, load_env_mapping
 from ..pir import Request
 from ..providers.base import (
+    AuthenticationError,
     InvalidOutput,
+    InvalidRequestError,
+    ModelUnavailableError,
     Provider,
     ProviderError,
+    ProviderServerError,
     ProviderTimeout,
+    RateLimitError,
+    TransportError,
     Unavailable,
+    UnknownProviderError,
 )
 from ..providers.groq import GroqProvider
 from .dataset import (
@@ -83,6 +89,9 @@ class ExperimentConfig(BaseModel):
     max_tokens: int = Field(default=100000, ge=1)
     delay_seconds: float = Field(default=0.0, ge=0.0, le=60.0)
     rate_limit_cooldown_seconds: float = Field(default=2.0, ge=0.0, le=60.0)
+    max_retry_delay_seconds: float = Field(default=30.0, gt=0.0, le=120.0)
+    max_consecutive_provider_failures: int = Field(default=5, ge=1)
+    stop_on_auth_or_model_error: bool = True
 
 
 class ExperimentPlan(BaseModel):
@@ -159,8 +168,9 @@ def build_plan(
     max_possible_http_requests = planned_requests * (1 + config.retries)
     leaks = tuple(find_held_out_leakage(loaded_dataset, loaded_variants))
 
-    resolved_model = config.model or os.getenv("GROQ_MODEL") or None
-    has_key = bool(os.getenv("GROQ_API_KEY", "").strip())
+    env = load_env_mapping()
+    resolved_model = config.model or env.get("GROQ_MODEL") or None
+    has_key = bool(env.get("GROQ_API_KEY", "").strip())
 
     plan = ExperimentPlan(
         experiment_id=config.experiment_id,
@@ -185,10 +195,11 @@ def build_plan(
 
 
 def resolve_live_provider(config: ExperimentConfig) -> GroqProvider:
+    env = load_env_mapping()
     model = (
-        config.model if config.model is not None else os.getenv("GROQ_MODEL", "")
+        config.model if config.model is not None else env.get("GROQ_MODEL", "")
     ).strip()
-    api_key = os.getenv("GROQ_API_KEY", "").strip()
+    api_key = env.get("GROQ_API_KEY", "").strip()
     if not api_key or not model:
         raise MissingCredentialsError(credential_instructions())
     try:
@@ -200,6 +211,7 @@ def resolve_live_provider(config: ExperimentConfig) -> GroqProvider:
                 "retries": config.retries,
                 "response_format": config.response_format,
                 "temperature": config.temperature,
+                "max_retry_delay_seconds": config.max_retry_delay_seconds,
             }
         )
     except ValidationError as exc:
@@ -306,7 +318,22 @@ async def run_experiment(
     calls_made = 0
     actual_provider_requests = 0
     tokens_used = 0
+    consecutive_provider_failures = 0
     stopped_early_reason: str | None = None
+
+    stage_map: tuple[tuple[type[ProviderError], ValidationStage], ...] = (
+        (RateLimitError, "provider_rate_limit"),
+        (ProviderServerError, "provider_server_error"),
+        (TransportError, "provider_transport_error"),
+        (AuthenticationError, "provider_authentication_error"),
+        (ModelUnavailableError, "provider_model_unavailable"),
+        (InvalidRequestError, "provider_invalid_request"),
+        (UnknownProviderError, "provider_unknown_error"),
+        (ProviderTimeout, "provider_timeout"),
+        (InvalidOutput, "provider_invalid_envelope"),
+        (Unavailable, "provider_unavailable"),
+        (ProviderError, "provider_error"),
+    )
 
     for rep in range(1, config.repetitions + 1):
         for case in selected_cases:
@@ -340,18 +367,21 @@ async def run_experiment(
                         update={"retries": effective_retries}
                     )
                     call_provider = GroqProvider(
-                        clamped_settings, transport=active_provider.transport
+                        clamped_settings,
+                        transport=active_provider.transport,
+                        jitter_fn=active_provider._jitter_fn,
                     )
 
                 start = time.perf_counter()
                 calls_made += 1
                 exec_record: ExecutionRecord
-                rate_limited = False
+                cooldown_seconds = 0.0
 
                 try:
                     completion = await call_provider.complete(system, user, schema)
                     latency_ms = (time.perf_counter() - start) * 1000.0
                     actual_provider_requests += completion.attempts
+                    consecutive_provider_failures = 0
                     (
                         raw_json_valid,
                         ext_valid,
@@ -383,31 +413,29 @@ async def run_experiment(
                         usage=completion.usage,
                         raw_content=_sanitize_error(completion.content, secret_value),
                         parsed_pir=pir.model_dump(mode="json") if pir else None,
+                        rate_limit_headers=completion.rate_limit_headers,
                     )
-                except (
-                    ProviderTimeout,
-                    Unavailable,
-                    InvalidOutput,
-                    ProviderError,
-                ) as exc:
+                except ProviderError as exc:
                     latency_ms = (time.perf_counter() - start) * 1000.0
-                    stage_map: dict[type[ProviderError], ValidationStage] = {
-                        ProviderTimeout: "provider_timeout",
-                        Unavailable: "provider_unavailable",
-                        InvalidOutput: "provider_invalid_envelope",
-                        ProviderError: "provider_error",
-                    }
-                    failure_stage: ValidationStage = stage_map.get(
-                        type(exc), "provider_error"
-                    )
+                    failure_stage: ValidationStage = "provider_error"
+                    for err_cls, mapped_stage in stage_map:
+                        if isinstance(exc, err_cls):
+                            failure_stage = mapped_stage
+                            break
+                    attempts_used = max(1, exc.attempts)
+                    actual_provider_requests += attempts_used
+                    if not isinstance(exc, InvalidOutput):
+                        consecutive_provider_failures += 1
+                    else:
+                        consecutive_provider_failures = 0
+
                     if isinstance(exc, Unavailable):
-                        rate_limited = True
-                    attempts_est = (
-                        effective_retries + 1
-                        if isinstance(exc, (ProviderTimeout, Unavailable))
-                        else 1
-                    )
-                    actual_provider_requests += attempts_est
+                        retry_after = exc.retry_after_seconds or 0.0
+                        cooldown_seconds = min(
+                            config.max_retry_delay_seconds,
+                            max(config.rate_limit_cooldown_seconds, retry_after),
+                        )
+
                     exec_record = ExecutionRecord(
                         experiment_id=config.experiment_id,
                         variant_id=variant.id,
@@ -422,12 +450,30 @@ async def run_experiment(
                         extraction_schema_valid=False,
                         final_pir_valid=False,
                         validation_stage=failure_stage,
-                        attempts=attempts_est,
-                        retries=max(0, attempts_est - 1),
+                        attempts=attempts_used,
+                        retries=max(0, attempts_used - 1),
                         latency_ms=round(latency_ms, 2),
                         error_type=type(exc).__name__,
                         error_message=_sanitize_error(str(exc), secret_value),
+                        error_category=exc.category,
+                        http_status=exc.status_code,
+                        provider_error_code=exc.provider_error_code,
+                        retry_after_seconds=exc.retry_after_seconds,
+                        rate_limit_headers=exc.rate_limit_headers,
                     )
+
+                    if config.stop_on_auth_or_model_error and isinstance(
+                        exc, (AuthenticationError, ModelUnavailableError)
+                    ):
+                        stopped_early_reason = f"Stopped early on permanent provider error ({exc.category})"
+                    elif (
+                        consecutive_provider_failures
+                        >= config.max_consecutive_provider_failures
+                    ):
+                        stopped_early_reason = (
+                            f"Stopped early after {consecutive_provider_failures} "
+                            "consecutive provider failures"
+                        )
 
                 _append_jsonl(raw_path, exec_record)
                 eval_row, review_row = evaluate_execution(exec_record, case)
@@ -443,8 +489,10 @@ async def run_experiment(
                         encoding="utf-8",
                     )
 
-                if rate_limited and config.rate_limit_cooldown_seconds > 0:
-                    await asyncio.sleep(config.rate_limit_cooldown_seconds)
+                if stopped_early_reason:
+                    break
+                if cooldown_seconds > 0:
+                    await asyncio.sleep(cooldown_seconds)
             if stopped_early_reason:
                 break
         if stopped_early_reason:

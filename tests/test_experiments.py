@@ -16,6 +16,7 @@ from promptcompiler.experiments.dataset import (
 from promptcompiler.experiments.evaluator import (
     ExecutionRecord,
     evaluate_execution,
+    re_evaluate_raw_results,
     summarize_variant,
     validate_raw_content,
 )
@@ -36,11 +37,13 @@ from promptcompiler.experiments.variants import (
 )
 from promptcompiler.pir import Extraction, Request
 from promptcompiler.providers.base import (
+    AuthenticationError,
     Completion,
     FakeProvider,
     Provider,
     ProviderError,
     ProviderTimeout,
+    RateLimitError,
     Unavailable,
     Usage,
 )
@@ -625,3 +628,167 @@ def test_benchmark_case_model_validation() -> None:
         )
     assert BenchmarkDataset is not None
     assert isinstance(Provider, object)
+
+
+def test_explicit_vs_inferred_and_derived_verification_evaluation() -> None:
+    dataset = load_dataset()
+    case = dataset.select(case_ids=("dev-02",))[0]
+    content = _valid_extraction_json(
+        goal="Summarize the quarterly report",
+        category="writing",
+        input_requirements=[_req("quarterly report", availability="missing")],
+        explicit_constraints=[
+            _req("under 200 words"),
+            {**_req("preferably using bullet points"), "strength": "preference"},
+        ],
+        output_requirements=[
+            _req("Summary of the quarterly report", "Objective requires summary")
+        ],
+        verification_requirements=[
+            _req("Count words to verify under 200", "Verify word limit")
+        ],
+        success_criteria=[_req("Summary is under 200 words", "Explicit limit")],
+        ambiguities=[
+            {
+                "category": "missing_context",
+                "detail": "Missing report",
+                "blocking": True,
+                "question": "Please provide the report.",
+            }
+        ],
+    )
+    record = ExecutionRecord(
+        experiment_id="eval-sep",
+        variant_id="P4",
+        case_id=case.id,
+        repetition=1,
+        provider="fake",
+        model="fixture",
+        response_format="json_object",
+        temperature=0.0,
+        provider_succeeded=True,
+        raw_json_valid=True,
+        extraction_schema_valid=True,
+        final_pir_valid=True,
+        validation_stage="valid",
+        attempts=1,
+        retries=0,
+        latency_ms=10.0,
+        usage=Usage(prompt_tokens=10, completion_tokens=10, total_tokens=20),
+        raw_content=content,
+        parsed_pir={
+            **json.loads(content),
+            "schema_version": "1.0",
+            "original_instruction": case.instruction,
+        },
+    )
+    ev, review = evaluate_execution(record, case)
+    # Inferred output/verification requirements must NOT inflate FP for explicit mandatory constraints
+    assert ev.mandatory_tp == 1 and ev.mandatory_fp == 0
+    assert ev.mandatory_precision == 1.0 and ev.mandatory_recall == 1.0
+    assert ev.preference_accuracy == 1.0
+    assert ev.inferred_requirements_count == 1
+    assert ev.derived_output_requirements_count == 1
+    assert ev.derived_verification_requirements_count == 1
+    # Inferred/derived items still require independent human review
+    assert ev.needs_human_review and review is not None
+    assert len(review.derived_output_requirements) == 1
+    assert len(review.derived_verification_requirements) == 1
+    assert len(review.inferred_requirements) == 1
+
+    # No positive contradiction case completed -> contradiction_positive_recall must be None (N/A)
+    summary = summarize_variant("P4", [ev])
+    assert summary.contradiction_positive_count == 0
+    assert summary.contradiction_positive_recall is None
+    assert summary.contradiction_negative_count == 1
+    assert summary.contradiction_true_negative_rate == 1.0
+    assert summary.total_derived_verification_requirements == 1
+
+
+async def test_early_stop_on_repeated_and_permanent_provider_failures(
+    tmp_path: Path,
+) -> None:
+    cfg = ExperimentConfig(
+        experiment_id="early-stop-consecutive",
+        variants=("P0", "P1", "P2", "P3"),
+        split="dev",
+        case_ids=("dev-01",),
+        retries=0,
+        max_calls=4,
+        max_consecutive_provider_failures=2,
+        rate_limit_cooldown_seconds=0.0,
+    )
+    provider = SequenceProvider(
+        [
+            RateLimitError("429", status_code=429, retry_after_seconds=0.0),
+            RateLimitError("429", status_code=429, retry_after_seconds=0.0),
+            RateLimitError("429", status_code=429, retry_after_seconds=0.0),
+        ]
+    )
+    res = await run_experiment(
+        cfg,
+        execute_live=True,
+        approve_live=True,
+        provider=provider,
+        results_root=tmp_path,
+    )
+    assert isinstance(res, ExperimentResult)
+    assert res.executed_requests == 2
+    assert res.stopped_early_reason is not None
+    assert "2 consecutive provider failures" in res.stopped_early_reason
+
+    # Permanent auth error stops immediately on call 1
+    auth_cfg = ExperimentConfig(
+        experiment_id="early-stop-auth",
+        variants=("P0", "P1"),
+        split="dev",
+        case_ids=("dev-01",),
+        retries=0,
+        max_calls=2,
+        stop_on_auth_or_model_error=True,
+    )
+    auth_provider = SequenceProvider(
+        [
+            AuthenticationError(
+                "bad key", status_code=401, provider_error_code="invalid_api_key"
+            )
+        ]
+    )
+    auth_res = await run_experiment(
+        auth_cfg,
+        execute_live=True,
+        approve_live=True,
+        provider=auth_provider,
+        results_root=tmp_path,
+    )
+    assert isinstance(auth_res, ExperimentResult)
+    assert auth_res.executed_requests == 1
+    assert auth_res.stopped_early_reason is not None
+    assert "authentication" in auth_res.stopped_early_reason
+
+
+async def test_diagnostic_plan_and_historical_pilot_preservation(
+    tmp_path: Path,
+) -> None:
+    diag_cfg = ExperimentConfig.model_validate_json(
+        Path("experiments/configs/diagnostic_v1.json").read_text(encoding="utf-8")
+    )
+    diag_plan = await run_experiment(
+        diag_cfg, execute_live=False, results_root=tmp_path
+    )
+    assert isinstance(diag_plan, ExperimentPlan)
+    assert diag_plan.planned_requests <= 3
+    assert diag_plan.max_possible_http_requests <= 3
+    assert diag_plan.dry_run is True
+
+    # Historical pilot artifacts exist and offline re-evaluation preserves them
+    pilot_raw = Path("experiments/results/pilot-v1_20261215T110838Z/raw_results.jsonl")
+    assert pilot_raw.exists()
+    before_bytes = pilot_raw.read_bytes()
+    out_dir = tmp_path / "re_eval"
+    summaries, reviews = re_evaluate_raw_results(pilot_raw, load_dataset(), out_dir)
+    assert pilot_raw.read_bytes() == before_bytes
+    assert summaries["P4"].mandatory_precision == 1.0
+    assert summaries["P4"].contradiction_positive_recall is None
+    assert summaries["P4"].contradiction_true_negative_rate == 1.0
+    assert len(reviews) == 1

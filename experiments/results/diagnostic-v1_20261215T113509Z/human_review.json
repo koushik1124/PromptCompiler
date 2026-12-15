@@ -1,0 +1,90 @@
+[
+  {
+    "experiment_id": "diagnostic-v1",
+    "variant_id": "P4",
+    "case_id": "dev-01",
+    "repetition": 1,
+    "instruction": "Draft a thank-you email to a mentor after a career chat.",
+    "reasons": [
+      "Unmatched explicit mandatory constraints require semantic review",
+      "Inferred, derived, or assumed items require independent human review",
+      "Ambiguity categories differ from expectation: predicted=[<Gap.CONTEXT: 'missing_context'>]"
+    ],
+    "unmatched_expected_mandatory": [],
+    "unmatched_predicted_mandatory": [
+      "thank-you email",
+      "to a mentor",
+      "after a career chat",
+      "email"
+    ],
+    "unmatched_expected_preferences": [],
+    "unmatched_predicted_preferences": [],
+    "strength_mismatches": [],
+    "unmatched_contradictions": [],
+    "inferred_requirements": [
+      "success_criterion: expresses thanks to a mentor (The objective is to draft a thank-you email.)",
+      "success_criterion: references a career chat (The email is specifically for a career chat.)"
+    ],
+    "derived_output_requirements": [],
+    "derived_verification_requirements": [],
+    "novel_inferences_and_assumptions": [
+      "success_criterion: expresses thanks to a mentor (The objective is to draft a thank-you email.)",
+      "success_criterion: references a career chat (The email is specifically for a career chat.)",
+      "assumption: The email should be professional and concise.",
+      "assumption: The email should be ready to send or easily editable."
+    ],
+    "predicted_ambiguities": [
+      {
+        "category": "missing_context",
+        "detail": "Specific details of the career chat (topics discussed, advice given, mentor's name) are not provided.",
+        "blocking": true,
+        "question": "What specific topics or advice were discussed in the career chat, and what is the mentor's name?"
+      }
+    ],
+    "questions": [
+      "What specific topics or advice were discussed in the career chat, and what is the mentor's name?"
+    ],
+    "reviewer_decision": "pending",
+    "reviewer_notes": ""
+  },
+  {
+    "experiment_id": "diagnostic-v1",
+    "variant_id": "P4",
+    "case_id": "dev-03",
+    "repetition": 1,
+    "instruction": "Refactor the uploaded Python module to remove duplicate database queries.",
+    "reasons": [
+      "Inferred, derived, or assumed items require independent human review"
+    ],
+    "unmatched_expected_mandatory": [],
+    "unmatched_predicted_mandatory": [],
+    "unmatched_expected_preferences": [],
+    "unmatched_predicted_preferences": [],
+    "strength_mismatches": [],
+    "unmatched_contradictions": [],
+    "inferred_requirements": [
+      "success_criterion: The refactored module contains no duplicate database queries. (The primary objective explicitly requires removing duplicate database queries.)"
+    ],
+    "derived_output_requirements": [],
+    "derived_verification_requirements": [
+      "verification_requirement [preference]: Verify that the refactored code executes without errors and produces the same results as the original. (Standard practice for refactoring to ensure no functional regression.)"
+    ],
+    "novel_inferences_and_assumptions": [
+      "success_criterion: The refactored module contains no duplicate database queries. (The primary objective explicitly requires removing duplicate database queries.)",
+      "verification_requirement [preference]: Verify that the refactored code executes without errors and produces the same results as the original. (Standard practice for refactoring to ensure no functional regression.)"
+    ],
+    "predicted_ambiguities": [
+      {
+        "category": "missing_context",
+        "detail": "The uploaded Python module is not provided in the context.",
+        "blocking": true,
+        "question": "Please provide the Python module to be refactored."
+      }
+    ],
+    "questions": [
+      "Please provide the Python module to be refactored."
+    ],
+    "reviewer_decision": "pending",
+    "reviewer_notes": ""
+  }
+]

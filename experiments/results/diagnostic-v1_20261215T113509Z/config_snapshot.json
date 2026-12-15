@@ -1,0 +1,50 @@
+{
+  "config": {
+    "config_version": "1.0",
+    "experiment_id": "diagnostic-v1",
+    "description": "Minimal 3-request live diagnostic plan to verify Groq availability, rate-limit headers, and meaningful error classification on qwen/qwen3.8-27b.",
+    "variants": [
+      "P4"
+    ],
+    "split": "dev",
+    "case_ids": [
+      "dev-01",
+      "dev-03",
+      "dev-04"
+    ],
+    "model": "qwen/qwen3.8-27b",
+    "response_format": "json_object",
+    "temperature": 0.0,
+    "timeout_seconds": 30.0,
+    "retries": 0,
+    "repetitions": 1,
+    "max_calls": 3,
+    "max_tokens": 12000,
+    "delay_seconds": 5.0,
+    "rate_limit_cooldown_seconds": 5.0,
+    "max_retry_delay_seconds": 30.0,
+    "max_consecutive_provider_failures": 3,
+    "stop_on_auth_or_model_error": true
+  },
+  "dataset_version": "1.0",
+  "dataset_sha256": "c5c144170d5f1f801acdfc4314cd2366e9b3ec18969b84e9aadfe44f41c80c56",
+  "variants": {
+    "P4": {
+      "file": "P4.txt",
+      "sha256": "d76e019e629e652c57c1c7c166834d96ee0e6f0f603220b1943c5cc7e8a94b5e"
+    }
+  },
+  "provider": "groq",
+  "model": "qwen/qwen3.8-27b",
+  "actual_settings": {
+    "response_format": "json_object",
+    "temperature": 0.0,
+    "timeout_seconds": 30.0,
+    "retries": 0,
+    "repetitions": 1,
+    "max_calls": 3,
+    "max_tokens": 12000
+  },
+  "determinism_disclaimer": "Model generation is not assumed deterministic even when temperature=0.0; provider serving infrastructure, batching, and hardware floating-point order can still produce variation across runs.",
+  "started_at_utc": "20261215T113509Z"
+}

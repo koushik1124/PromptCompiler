@@ -5,6 +5,7 @@ from typing import TypeVar
 from pydantic import BaseModel, ValidationError
 
 from ...pir import PIR
+from ...providers.base import GenerationOptions
 from ..context import ContextExecutionError, ExecutionContext
 from ..contracts import (
     ExecutionStatus,
@@ -167,10 +168,15 @@ async def execute_text_stage(
     messages: tuple[PromptMessage, ...],
     schema: dict[str, object] | None = None,
     temperature: float | None = None,
+    options: GenerationOptions | None = None,
 ) -> tuple[StageRecord, str | None]:
     try:
         completion, est_in = await ctx.call(
-            stage_id, messages, schema=schema, temperature=temperature
+            stage_id,
+            messages,
+            schema=schema,
+            temperature=temperature,
+            options=options,
         )
     except ContextExecutionError as exc:
         return (
@@ -209,6 +215,7 @@ async def execute_structured_stage(
     messages: tuple[PromptMessage, ...],
     model_cls: type[ModelT],
     temperature: float | None = None,
+    options: GenerationOptions | None = None,
 ) -> tuple[StageRecord, ModelT | None]:
     schema = model_cls.model_json_schema()
     schema_note = "\nReturn one JSON object matching this schema:\n" + json.dumps(
@@ -227,7 +234,11 @@ async def execute_structured_stage(
     )
     try:
         completion, est_in = await ctx.call(
-            stage_id, augmented, schema=schema, temperature=temperature
+            stage_id,
+            augmented,
+            schema=schema,
+            temperature=temperature,
+            options=options,
         )
     except ContextExecutionError as exc:
         return (

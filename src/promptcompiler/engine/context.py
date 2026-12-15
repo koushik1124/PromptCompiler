@@ -1,8 +1,15 @@
 import asyncio
+import inspect
 import time
 from datetime import UTC, datetime
 
-from ..providers.base import Completion, Provider, ProviderError, Usage
+from ..providers.base import (
+    Completion,
+    GenerationOptions,
+    Provider,
+    ProviderError,
+    Usage,
+)
 from ..providers.groq import GroqProvider
 from .contracts import (
     BudgetConsumption,
@@ -107,6 +114,7 @@ class ExecutionContext:
         schema: dict[str, object] | None = None,
         *,
         temperature: float | None = None,
+        options: GenerationOptions | None = None,
     ) -> tuple[Completion, int]:
         """Reserve capacity and invoke the underlying provider through bounded guards."""
         system = "\n\n".join(m.content for m in messages if m.role == "system")
@@ -169,17 +177,37 @@ class ExecutionContext:
             )
 
         active_provider: Provider = self.provider
-        if isinstance(self.provider, GroqProvider):
+        eff_temp = (
+            options.temperature
+            if options is not None and options.temperature is not None
+            else temperature
+        )
+        eff_max_out = (
+            options.max_output_tokens
+            if options is not None and options.max_output_tokens is not None
+            else self.budget.max_output_tokens_per_call
+        )
+        effective_options = GenerationOptions(
+            temperature=eff_temp,
+            top_p=options.top_p if options is not None else None,
+            max_output_tokens=eff_max_out,
+            response_format=(options.response_format if options is not None else None),
+            model=options.model if options is not None else None,
+            timeout_seconds=timeout_cap,
+            retries=effective_retries,
+        )
+        accepts_options = (
+            "options" in inspect.signature(active_provider.complete).parameters
+        )
+
+        if isinstance(self.provider, GroqProvider) and not accepts_options:
             updates: dict[str, object] = {}
             if effective_retries != self.provider.settings.retries:
                 updates["retries"] = effective_retries
             if timeout_cap is not None and timeout_cap < self.provider.settings.timeout:
                 updates["timeout"] = timeout_cap
-            if (
-                temperature is not None
-                and temperature != self.provider.settings.temperature
-            ):
-                updates["temperature"] = temperature
+            if eff_temp is not None and eff_temp != self.provider.settings.temperature:
+                updates["temperature"] = eff_temp
             if updates:
                 active_provider = GroqProvider(
                     self.provider.settings.model_copy(update=updates),
@@ -190,9 +218,17 @@ class ExecutionContext:
         effective_schema = schema if schema is not None else {}
         try:
             async with asyncio.timeout(timeout_cap):
-                completion = await active_provider.complete(
-                    system, user, effective_schema
-                )
+                if accepts_options:
+                    completion = await active_provider.complete(
+                        system,
+                        user,
+                        effective_schema,
+                        options=effective_options,  # type: ignore[call-arg]
+                    )
+                else:
+                    completion = await active_provider.complete(
+                        system, user, effective_schema
+                    )
         except TimeoutError as exc:
             async with self._lock:
                 actual_used = min(reserved_for_call, 1 + effective_retries)

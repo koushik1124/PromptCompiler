@@ -1,11 +1,27 @@
+import asyncio
+import json
+from collections.abc import AsyncIterator
+from contextlib import suppress
+
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import ValidationError
 
 from .analyzer import Analysis, analyze
-from .config import Settings
+from .compiler import (
+    CompileRequest,
+    CompileResponse,
+    ExecuteRequest,
+    ExecuteResponse,
+    PromptCompilerService,
+    SecurityPolicyError,
+    ServerSecurityLimits,
+    StreamProgressEvent,
+)
+from .config import Settings, load_env_mapping
 from .pir import PIR, Contract
 from .pir import Request as AnalyzeRequest
 from .providers.base import (
@@ -38,9 +54,60 @@ class TechniquesResponse(Contract):
     techniques: tuple[TechniqueDefinition, ...]
 
 
-def create_app(provider: Provider | None = None) -> FastAPI:
+def _resolve_runtime_security(
+    server_limits: ServerSecurityLimits | None,
+    cors_origins: tuple[str, ...] | None,
+) -> tuple[ServerSecurityLimits, tuple[str, ...]]:
+    env = load_env_mapping()
+    if server_limits is not None:
+        limits = server_limits
+    else:
+        raw_allowed = env.get("ALLOWED_GROQ_MODELS", "")
+        allowed = tuple(m.strip() for m in raw_allowed.split(",") if m.strip())
+        raw_conc = env.get("MAX_CONCURRENT_EXECUTIONS", "")
+        max_conc = 4
+        if raw_conc.isdigit():
+            parsed_conc = int(raw_conc)
+            if 1 <= parsed_conc <= 32:
+                max_conc = parsed_conc
+        limits = ServerSecurityLimits(
+            allowed_models=allowed,
+            max_concurrent_executions=max_conc,
+        )
+
+    if cors_origins is not None:
+        origins = cors_origins
+    else:
+        raw_cors = env.get("CORS_ALLOWED_ORIGINS", "")
+        origins = tuple(o.strip() for o in raw_cors.split(",") if o.strip())
+
+    return limits, origins
+
+
+def create_app(
+    provider: Provider | None = None,
+    *,
+    server_limits: ServerSecurityLimits | None = None,
+    cors_origins: tuple[str, ...] | None = None,
+) -> FastAPI:
     api = FastAPI(title="PromptCompiler")
     registry = default_registry()
+    eff_limits, eff_origins = _resolve_runtime_security(server_limits, cors_origins)
+    service = PromptCompilerService(server_limits=eff_limits, registry=registry)
+
+    if eff_origins:
+        api.add_middleware(
+            CORSMiddleware,
+            allow_origins=list(eff_origins),
+            allow_credentials=False,
+            allow_methods=["GET", "POST"],
+            allow_headers=["Content-Type"],
+        )
+
+    def _resolve_provider() -> Provider:
+        if provider is not None:
+            return provider
+        return GroqProvider(Settings.environment())
 
     @api.exception_handler(RequestValidationError)
     async def invalid(request: Request, exc: RequestValidationError) -> JSONResponse:
@@ -63,11 +130,7 @@ def create_app(provider: Provider | None = None) -> FastAPI:
     @api.post("/api/v1/analyze")
     async def endpoint(body: AnalyzeRequest) -> Analysis:
         try:
-            adapter = (
-                provider
-                if provider is not None
-                else GroqProvider(Settings.environment())
-            )
+            adapter = _resolve_provider()
             return await analyze(body, adapter)
         except (ValidationError, Unavailable):
             raise HTTPException(503, "Provider unavailable or unconfigured") from None
@@ -97,6 +160,153 @@ def create_app(provider: Provider | None = None) -> FastAPI:
                 content={"detail": jsonable_encoder(exc.errors())},
             )
         return route_strategy(parsed.pir, parsed.config, registry=registry)
+
+    @api.post("/api/v1/compile")
+    async def compile_endpoint(request: Request) -> CompileResponse:
+        raw = await request.body()
+        try:
+            parsed = CompileRequest.model_validate_json(raw)
+        except ValidationError as exc:
+            return JSONResponse(  # type: ignore[return-value]
+                status_code=422,
+                content={"detail": jsonable_encoder(exc.errors())},
+            )
+        try:
+            return service.compile_pir(parsed)
+        except SecurityPolicyError as exc:
+            raise HTTPException(400, str(exc)) from None
+
+    @api.post("/api/v1/execute")
+    async def execute_endpoint(request: Request) -> ExecuteResponse:
+        raw = await request.body()
+        try:
+            parsed = ExecuteRequest.model_validate_json(raw)
+        except ValidationError as exc:
+            return JSONResponse(  # type: ignore[return-value]
+                status_code=422,
+                content={"detail": jsonable_encoder(exc.errors())},
+            )
+        try:
+            adapter = _resolve_provider()
+        except (ValidationError, Unavailable):
+            raise HTTPException(503, "Provider unavailable or unconfigured") from None
+
+        try:
+            return await service.execute(parsed, adapter)
+        except SecurityPolicyError as exc:
+            raise HTTPException(400, str(exc)) from None
+
+    @api.post("/api/v1/execute/stream")
+    async def execute_stream_endpoint(request: Request) -> StreamingResponse:
+        raw = await request.body()
+        try:
+            parsed = ExecuteRequest.model_validate_json(raw)
+        except ValidationError as exc:
+            return JSONResponse(  # type: ignore[return-value]
+                status_code=422,
+                content={"detail": jsonable_encoder(exc.errors())},
+            )
+        try:
+            adapter = _resolve_provider()
+            ctx = service.create_execution_context(parsed, adapter)
+        except SecurityPolicyError as exc:
+            raise HTTPException(400, str(exc)) from None
+        except (ValidationError, Unavailable):
+            raise HTTPException(503, "Provider unavailable or unconfigured") from None
+
+        queue: asyncio.Queue[StreamProgressEvent | dict[str, object] | None] = (
+            asyncio.Queue()
+        )
+
+        async def _on_event(ev: StreamProgressEvent) -> None:
+            await queue.put(ev)
+
+        async def _runner() -> None:
+            try:
+                res = await service.execute(
+                    parsed, adapter, on_event=_on_event, ctx=ctx
+                )
+                await queue.put(
+                    {
+                        "event_id": "svc-final",
+                        "event_type": "result",
+                        "data": {
+                            "execution_status": res.execution_status.value,
+                            "final_output": res.final_output,
+                            "plan_id": (
+                                res.compiled_plan.plan_id if res.compiled_plan else None
+                            ),
+                            "limitations": list(res.limitations),
+                            "questions": list(res.questions),
+                            "failure_reason": res.failure_reason,
+                            "usage": res.usage.model_dump(mode="json"),
+                            "simulated": res.simulated,
+                        },
+                    }
+                )
+            except asyncio.CancelledError:
+                raise
+            except (
+                ProviderError,
+                ValidationError,
+                SecurityPolicyError,
+                RuntimeError,
+                ValueError,
+            ):
+                await queue.put(
+                    {
+                        "event_id": "svc-err",
+                        "event_type": "execution_failed",
+                        "data": {
+                            "detail": "Execution stream terminated due to an internal error."
+                        },
+                    }
+                )
+            finally:
+                await queue.put(None)
+
+        task = asyncio.create_task(_runner())
+
+        async def _event_stream() -> AsyncIterator[str]:
+            try:
+                while True:
+                    if await request.is_disconnected():
+                        ctx.cancel("Client disconnected from SSE stream")
+                        task.cancel()
+                        with suppress(asyncio.CancelledError):
+                            await task
+                        break
+                    try:
+                        item = await asyncio.wait_for(queue.get(), timeout=0.05)
+                    except TimeoutError:
+                        continue
+                    if item is None:
+                        break
+                    if isinstance(item, StreamProgressEvent):
+                        payload = item.model_dump(mode="json")
+                        ev_id = item.event_id
+                        ev_type = item.event_type
+                    else:
+                        payload = item
+                        ev_id = str(item.get("event_id", "svc-final"))
+                        ev_type = str(item.get("event_type", "result"))
+                    serialized = json.dumps(payload)
+                    yield f"id: {ev_id}\nevent: {ev_type}\ndata: {serialized}\n\n"
+            finally:
+                if not task.done():
+                    ctx.cancel("SSE stream closed")
+                    task.cancel()
+                    with suppress(asyncio.CancelledError):
+                        await task
+
+        return StreamingResponse(
+            _event_stream(),
+            media_type="text/event-stream",
+            headers={
+                "Cache-Control": "no-cache",
+                "X-Accel-Buffering": "no",
+            },
+        )
 
     return api
 

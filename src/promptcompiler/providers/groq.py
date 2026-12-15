@@ -12,6 +12,7 @@ from ..config import Settings
 from .base import (
     AuthenticationError,
     Completion,
+    GenerationOptions,
     InvalidOutput,
     InvalidRequestError,
     ModelUnavailableError,
@@ -24,6 +25,7 @@ from .base import (
     UnknownProviderError,
     Usage,
 )
+from .capabilities import resolve_model_profile, validate_options_against_profile
 
 RATE_LIMIT_HEADER_NAMES = (
     "retry-after",
@@ -222,44 +224,101 @@ class GroqProvider:
         self._jitter_fn = jitter_fn if jitter_fn is not None else _default_jitter
 
     async def complete(
-        self, system: str, user: str, schema: dict[str, object]
+        self,
+        system: str,
+        user: str,
+        schema: dict[str, object],
+        *,
+        options: GenerationOptions | None = None,
     ) -> Completion:
         cfg = self.settings
+        eff_model = (
+            options.model
+            if options is not None and options.model is not None
+            else self.model
+        )
+        eff_temp = (
+            options.temperature
+            if options is not None and options.temperature is not None
+            else cfg.temperature
+        )
+        eff_top_p = (
+            options.top_p
+            if options is not None and options.top_p is not None
+            else cfg.top_p
+        )
+        eff_max_out = (
+            options.max_output_tokens
+            if options is not None and options.max_output_tokens is not None
+            else cfg.max_output_tokens
+        )
+        eff_format = (
+            options.response_format
+            if options is not None and options.response_format is not None
+            else cfg.response_format
+        )
+        eff_timeout = (
+            options.timeout_seconds
+            if options is not None and options.timeout_seconds is not None
+            else cfg.timeout
+        )
+        eff_retries = (
+            options.retries
+            if options is not None and options.retries is not None
+            else cfg.retries
+        )
+
+        if options is not None:
+            profile = resolve_model_profile(self.name, eff_model)
+            option_errors = validate_options_against_profile(options, profile)
+            if option_errors:
+                raise InvalidRequestError(
+                    "; ".join(option_errors),
+                    status_code=400,
+                    provider_error_code="unsupported_generation_option",
+                    attempts=0,
+                    retryable=False,
+                )
+
         key = cfg.api_key.get_secret_value()
         if (
             not key
             or not key.isascii()
             or not key.isprintable()
             or " " in key
-            or key in self.model
+            or key in eff_model
             or key in user
         ):
             raise Unavailable(
                 "Invalid provider credential configuration", category="configuration"
             )
         body: dict[str, object] = {
-            "model": self.model,
+            "model": eff_model,
             "messages": [
                 {"role": "system", "content": system},
                 {"role": "user", "content": user},
             ],
         }
-        if cfg.temperature is not None:
-            body["temperature"] = cfg.temperature
-        if cfg.response_format == "json_schema":
+        if eff_temp is not None:
+            body["temperature"] = eff_temp
+        if eff_top_p is not None:
+            body["top_p"] = eff_top_p
+        if eff_max_out is not None:
+            body["max_completion_tokens"] = eff_max_out
+        if eff_format == "json_schema":
             body["response_format"] = {
                 "type": "json_schema",
                 "json_schema": {"name": "extraction", "strict": True, "schema": schema},
             }
-        elif cfg.response_format == "json_object":
+        elif eff_format == "json_object":
             body["response_format"] = {"type": "json_object"}
 
         async with httpx.AsyncClient(
-            timeout=cfg.timeout, transport=self.transport
+            timeout=eff_timeout, transport=self.transport
         ) as client:
-            for attempt in range(1, cfg.retries + 2):
+            for attempt in range(1, eff_retries + 2):
                 try:
-                    async with asyncio.timeout(cfg.timeout):
+                    async with asyncio.timeout(eff_timeout):
                         response = await client.post(
                             "https://api.groq.com/openai/v1/chat/completions",
                             headers={"Authorization": f"Bearer {key}"},
@@ -282,7 +341,7 @@ class GroqProvider:
                     if not failure.retryable:
                         raise failure
 
-                if attempt > cfg.retries:
+                if attempt > eff_retries:
                     raise failure
 
                 retry_after = failure.retry_after_seconds

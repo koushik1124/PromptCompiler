@@ -36,6 +36,7 @@ class ExampleEntry(Contract):
 
 class TechniqueConfig(Contract):
     temperature: float | None = Field(default=0.0, ge=0.0, le=2.0)
+    top_p: float | None = Field(default=None, gt=0.0, le=1.0)
     max_output_tokens: int | None = Field(default=None, ge=1, le=32768)
     top_k_examples: int = Field(default=2, ge=1, le=10)
     example_token_budget: int = Field(default=1000, ge=50, le=16000)

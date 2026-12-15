@@ -6,6 +6,7 @@ from collections import Counter
 from pydantic import Field
 
 from ...pir import Contract
+from ...providers.base import GenerationOptions
 from ...routing.features import extract_features
 from ...routing.registry import TechniqueId
 from ..context import ExecutionContext
@@ -110,6 +111,11 @@ async def run_self_consistency(
         if tech_input.config.temperature is not None
         else 0.7
     )
+    sc_options = GenerationOptions(
+        temperature=sampling_temp,
+        top_p=tech_input.config.top_p,
+        max_output_tokens=tech_input.config.max_output_tokens,
+    )
 
     base_messages = (
         PromptMessage(
@@ -136,6 +142,7 @@ async def run_self_consistency(
             messages=base_messages,
             model_cls=CandidateAnswer,
             temperature=sampling_temp,
+            options=sc_options,
         )
 
     results = await asyncio.gather(

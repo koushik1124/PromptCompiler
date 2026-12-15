@@ -1,9 +1,21 @@
 from dataclasses import dataclass, field
-from typing import Protocol
+from typing import Literal, Protocol
 
-from pydantic import NonNegativeInt
+from pydantic import Field, NonNegativeInt
 
 from ..pir import Contract
+
+
+class GenerationOptions(Contract):
+    """Explicit per-call provider generation options."""
+
+    temperature: float | None = Field(default=None, ge=0.0, le=2.0)
+    top_p: float | None = Field(default=None, gt=0.0, le=1.0)
+    max_output_tokens: int | None = Field(default=None, ge=1, le=32768)
+    response_format: Literal["json_schema", "json_object", "text"] | None = None
+    model: str | None = Field(default=None, pattern=r"^\S+$")
+    timeout_seconds: float | None = Field(default=None, gt=0.0, le=120.0)
+    retries: int | None = Field(default=None, ge=0, le=3)
 
 
 class ProviderError(Exception):
@@ -126,11 +138,18 @@ class FakeProvider:
     def __init__(self, result: Completion | ProviderError):
         self.result = result
         self.calls: list[tuple[str, str, dict[str, object]]] = []
+        self.call_options: list[GenerationOptions | None] = []
 
     async def complete(
-        self, system: str, user: str, schema: dict[str, object]
+        self,
+        system: str,
+        user: str,
+        schema: dict[str, object],
+        *,
+        options: GenerationOptions | None = None,
     ) -> Completion:
         self.calls.append((system, user, schema))
+        self.call_options.append(options)
         if isinstance(self.result, ProviderError):
             raise self.result
         return self.result

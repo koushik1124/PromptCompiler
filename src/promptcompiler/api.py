@@ -21,10 +21,19 @@ from .compiler import (
     StreamProgressEvent,
 )
 from .config import Settings, load_env_mapping
+from .engineer import (
+    EngineerRequest,
+    EngineerResponse,
+    RunRequest,
+    RunResponse,
+    engineer_prompt,
+    execute_engineered_run,
+)
 from .pir import PIR, Contract
 from .pir import Request as AnalyzeRequest
 from .providers.base import (
     InvalidOutput,
+    ModelUnavailableError,
     Provider,
     ProviderError,
     ProviderTimeout,
@@ -103,10 +112,21 @@ def create_app(
             allow_headers=["Content-Type"],
         )
 
-    def _resolve_provider() -> Provider:
+    def _resolve_provider(model_override: str | None = None) -> Provider:
+        if (
+            model_override is not None
+            and eff_limits.allowed_models
+            and model_override not in eff_limits.allowed_models
+        ):
+            raise SecurityPolicyError(
+                f"Model '{model_override}' is not in the server allowed model list."
+            )
         if provider is not None:
             return provider
-        return GroqProvider(Settings.environment())
+        base_settings = Settings.environment()
+        if model_override is not None:
+            base_settings = base_settings.model_copy(update={"model": model_override})
+        return GroqProvider(base_settings)
 
     @api.exception_handler(RequestValidationError)
     async def invalid(request: Request, exc: RequestValidationError) -> JSONResponse:
@@ -137,6 +157,11 @@ def create_app(
             raise HTTPException(504, "Provider timeout") from None
         except InvalidOutput:
             raise HTTPException(502, "Invalid provider output") from None
+        except ModelUnavailableError:
+            raise HTTPException(
+                502,
+                "Configured model is unavailable or not found on provider. Check GROQ_MODEL.",
+            ) from None
         except ProviderError:
             raise HTTPException(502, "Provider request failed") from None
 
@@ -163,6 +188,66 @@ def create_app(
                 },
             )
         return route_strategy(parsed.pir, parsed.config, registry=registry)
+
+    @api.post("/api/v1/engineer")
+    async def engineer_endpoint(request: Request) -> EngineerResponse:
+        raw = await request.body()
+        try:
+            parsed = EngineerRequest.model_validate_json(raw)
+        except ValidationError as exc:
+            return JSONResponse(  # type: ignore[return-value]
+                status_code=422,
+                content={
+                    "detail": exc.errors(
+                        include_input=False, include_context=False, include_url=False
+                    )
+                },
+            )
+        try:
+            if (
+                parsed.model is not None
+                and eff_limits.allowed_models
+                and parsed.model not in eff_limits.allowed_models
+            ):
+                raise SecurityPolicyError(
+                    f"Model '{parsed.model}' is not in the server allowed model list."
+                )
+            active_provider: Provider | None = None
+            config_err: str | None = None
+            if parsed.use_llm_analysis:
+                try:
+                    active_provider = _resolve_provider(parsed.model)
+                except (ValidationError, Unavailable) as exc:
+                    config_err = (
+                        f"Provider unavailable or unconfigured ({type(exc).__name__})"
+                    )
+            return await engineer_prompt(
+                parsed, provider=active_provider, llm_error_reason=config_err
+            )
+        except SecurityPolicyError as exc:
+            raise HTTPException(400, str(exc)) from None
+
+    @api.post("/api/v1/run")
+    async def run_endpoint(request: Request) -> RunResponse:
+        raw = await request.body()
+        try:
+            parsed = RunRequest.model_validate_json(raw)
+        except ValidationError as exc:
+            return JSONResponse(  # type: ignore[return-value]
+                status_code=422,
+                content={
+                    "detail": exc.errors(
+                        include_input=False, include_context=False, include_url=False
+                    )
+                },
+            )
+        try:
+            adapter = _resolve_provider(parsed.model)
+        except SecurityPolicyError as exc:
+            raise HTTPException(400, str(exc)) from None
+        except (ValidationError, Unavailable):
+            raise HTTPException(503, "Provider unavailable or unconfigured") from None
+        return await execute_engineered_run(parsed, adapter)
 
     @api.post("/api/v1/compile")
     async def compile_endpoint(request: Request) -> CompileResponse:

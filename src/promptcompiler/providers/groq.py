@@ -177,6 +177,7 @@ def _classify_http_error(
                     "not found",
                     "does not exist",
                     "decommissioned",
+                    "deprecated",
                     "unavailable",
                 )
             )

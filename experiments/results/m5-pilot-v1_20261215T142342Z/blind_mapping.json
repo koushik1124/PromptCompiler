@@ -1,0 +1,21 @@
+{
+  "package_version": "1.0",
+  "experiment_id": "m5-pilot-v1",
+  "seed": 42,
+  "mappings": {
+    "m5-dev-01": {
+      "Candidate A": "P1",
+      "Candidate B": "B0"
+    },
+    "m5-dev-02": {
+      "Candidate A": "P1",
+      "Candidate B": "B1",
+      "Candidate C": "B0"
+    },
+    "m5-dev-03": {
+      "Candidate A": "B1",
+      "Candidate B": "P1",
+      "Candidate C": "B0"
+    }
+  }
+}

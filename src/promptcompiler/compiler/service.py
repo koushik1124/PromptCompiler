@@ -5,7 +5,13 @@ from typing import Any
 
 from pydantic import Field, ValidationError
 
-from ..analyzer import build_messages, parse_extraction
+from ..analyzer import (
+    VERSION,
+    PromptVersion,
+    build_messages,
+    load_prompt,
+    parse_extraction,
+)
 from ..engine.context import (
     ContextExecutionError,
     ExecutionContext,
@@ -21,10 +27,10 @@ from ..engine.contracts import (
 )
 from ..pir import PIR, Contract
 from ..pir import Request as AnalyzeRequest
-from ..providers.base import GenerationOptions, Provider
+from ..providers.base import GenerationOptions, Provider, is_length_truncation
 from ..routing.applicability import RoutingConfig
 from ..routing.registry import TechniqueRegistry, default_registry
-from ..routing.router import RoutingStatus, StrategyPlan, route_strategy
+from ..routing.router import AnalysisUsage, RoutingStatus, StrategyPlan, route_strategy
 from .compiler import compile_strategy
 from .output_validator import FinalOutputValidationReport
 from .plan import (
@@ -77,6 +83,7 @@ class CompileResponse(Contract):
 
 
 class ExecuteRequest(Contract):
+    prompt_version: PromptVersion = VERSION
     instruction: str = Field(min_length=1, max_length=12000, pattern=r"\S")
     context: tuple[str, ...] = ()
     supplied_examples: tuple[ExampleEntry, ...] = ()
@@ -94,6 +101,8 @@ class ExecutionTrace(Contract):
 
 
 class ExecuteResponse(Contract):
+    prompt_version: PromptVersion
+    prompt_sha256: str
     pir: PIR | None = None
     strategy_plan: StrategyPlan | None = None
     compiled_plan: CompiledPlan | None = None
@@ -105,6 +114,9 @@ class ExecuteResponse(Contract):
     limitations: tuple[str, ...] = ()
     questions: tuple[str, ...] = ()
     failure_reason: str | None = None
+    truncated_stage: str | None = None
+    finish_reason: str | None = None
+    pir_finish_reason: str | None = None
     simulated: bool = False
 
 
@@ -363,14 +375,21 @@ class PromptCompilerService:
 
         # Stage 1: Analyze raw instruction through the shared ExecutionContext
         analyze_req = AnalyzeRequest(instruction=req.instruction)
-        sys_msg, user_msg, schema = build_messages(analyze_req)
+        prompt = load_prompt(req.prompt_version)
+        sys_msg, user_msg, schema = build_messages(analyze_req, prompt.template)
+        analysis_max_out = (
+            req.execution_budget.stage_output_limits.pir_analysis
+            if req.execution_budget.stage_output_limits is not None
+            else req.execution_budget.max_output_tokens_per_call
+        )
         analysis_opts = GenerationOptions(
             temperature=0.0,
-            max_output_tokens=req.execution_budget.max_output_tokens_per_call,
+            max_output_tokens=analysis_max_out,
             response_format="json_object",
             model=eff_model,
             timeout_seconds=req.execution_budget.request_timeout_seconds,
         )
+        pir_finish_reason = None
         try:
             completion, _attempts = await ctx.call(
                 "pir_analysis",
@@ -381,12 +400,39 @@ class PromptCompilerService:
                 schema,
                 options=analysis_opts,
             )
+            pir_finish_reason = completion.finish_reason
+            if is_length_truncation(completion.finish_reason):
+                reason = (
+                    f"Output truncated during stage 'pir_analysis' "
+                    f"(finish_reason={completion.finish_reason})."
+                )
+                await _emit_service_event(
+                    on_event,
+                    ev_counter,
+                    "execution_failed",
+                    reason,
+                    stage_id="pir_analysis",
+                )
+                return ExecuteResponse(
+                    prompt_version=prompt.version,
+                    prompt_sha256=prompt.sha256,
+                    execution_status=RuntimeStatus.OUTPUT_TRUNCATED,
+                    usage=ctx.snapshot_budget(),
+                    trace=ExecutionTrace(events=ctx.events),
+                    failure_reason=reason,
+                    truncated_stage="pir_analysis",
+                    finish_reason=completion.finish_reason,
+                    pir_finish_reason=pir_finish_reason,
+                    simulated=simulated,
+                )
             _, pir = parse_extraction(analyze_req, completion.content)
         except ContextExecutionError as exc:
             status = _map_context_status(exc.status.value)
             reason = sanitize_text(str(exc))
             await _emit_service_event(on_event, ev_counter, "execution_failed", reason)
             return ExecuteResponse(
+                prompt_version=prompt.version,
+                prompt_sha256=prompt.sha256,
                 execution_status=status,
                 usage=ctx.snapshot_budget(),
                 trace=ExecutionTrace(events=ctx.events),
@@ -397,7 +443,11 @@ class PromptCompilerService:
             reason = f"Analyzer output failed PIR schema validation: {exc.error_count()} error(s)."
             await _emit_service_event(on_event, ev_counter, "execution_failed", reason)
             return ExecuteResponse(
+                prompt_version=prompt.version,
+                prompt_sha256=prompt.sha256,
                 execution_status=RuntimeStatus.VALIDATION_FAILED,
+                finish_reason=pir_finish_reason,
+                pir_finish_reason=pir_finish_reason,
                 usage=ctx.snapshot_budget(),
                 trace=ExecutionTrace(events=ctx.events),
                 failure_reason=reason,
@@ -427,7 +477,24 @@ class PromptCompilerService:
         )
 
         # Stage 2: Route strategy
-        strategy_plan = route_strategy(pir, req.routing_config, registry=self.registry)
+        usage = completion.usage
+        tokens = usage.total_tokens if usage else None
+        if (
+            tokens is None
+            and usage
+            and usage.prompt_tokens is not None
+            and usage.completion_tokens is not None
+        ):
+            tokens = usage.prompt_tokens + usage.completion_tokens
+        strategy_plan = route_strategy(
+            pir,
+            req.routing_config,
+            registry=self.registry,
+            observed_analysis=AnalysisUsage(
+                attempts=snap_after_analysis.actual_provider_attempts,
+                reported_tokens=tokens,
+            ),
+        )
         await _emit_service_event(
             on_event,
             ev_counter,
@@ -475,10 +542,14 @@ class PromptCompilerService:
                 on_event, ev_counter, "execution_completed", reason
             )
             return ExecuteResponse(
+                prompt_version=prompt.version,
+                prompt_sha256=prompt.sha256,
                 pir=pir,
                 strategy_plan=strategy_plan,
                 compiled_plan=compiled_plan,
                 execution_status=RuntimeStatus.CLARIFICATION_REQUIRED,
+                finish_reason=pir_finish_reason,
+                pir_finish_reason=pir_finish_reason,
                 usage=ctx.snapshot_budget(),
                 trace=ExecutionTrace(
                     events=ctx.events,
@@ -503,10 +574,14 @@ class PromptCompilerService:
             )
             await _emit_service_event(on_event, ev_counter, "execution_failed", reason)
             return ExecuteResponse(
+                prompt_version=prompt.version,
+                prompt_sha256=prompt.sha256,
                 pir=pir,
                 strategy_plan=strategy_plan,
                 compiled_plan=compiled_plan,
                 execution_status=status,
+                finish_reason=pir_finish_reason,
+                pir_finish_reason=pir_finish_reason,
                 usage=ctx.snapshot_budget(),
                 trace=ExecutionTrace(
                     events=ctx.events,
@@ -535,6 +610,8 @@ class PromptCompilerService:
             dict.fromkeys(strategy_plan.limitations + exec_res.limitations)
         )
         return ExecuteResponse(
+            prompt_version=prompt.version,
+            prompt_sha256=prompt.sha256,
             pir=pir,
             strategy_plan=strategy_plan,
             compiled_plan=compiled_plan,
@@ -555,5 +632,10 @@ class PromptCompilerService:
                 if exec_res.failure_reason
                 else None
             ),
+            truncated_stage=exec_res.truncated_stage,
+            finish_reason=exec_res.finish_reason
+            if exec_res.truncated_stage
+            else pir_finish_reason,
+            pir_finish_reason=pir_finish_reason,
             simulated=simulated,
         )

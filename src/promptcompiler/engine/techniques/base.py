@@ -5,7 +5,7 @@ from typing import TypeVar
 from pydantic import BaseModel, ValidationError
 
 from ...pir import PIR
-from ...providers.base import GenerationOptions
+from ...providers.base import GenerationOptions, is_length_truncation
 from ..context import ContextExecutionError, ExecutionContext
 from ..contracts import (
     ExecutionStatus,
@@ -190,6 +190,26 @@ async def execute_text_stage(
             ),
             None,
         )
+    if is_length_truncation(completion.finish_reason):
+        return (
+            StageRecord(
+                stage_id=stage_id,
+                name=name,
+                messages=messages,
+                schema_used=schema,
+                raw_output=completion.content,
+                attempts=completion.attempts,
+                usage=completion.usage,
+                estimated_input_tokens=est_in,
+                status=ExecutionStatus.OUTPUT_TRUNCATED,
+                error=(
+                    f"Provider truncated output (finish_reason={completion.finish_reason}) "
+                    f"during stage '{stage_id}'."
+                ),
+                finish_reason=completion.finish_reason,
+            ),
+            None,
+        )
     return (
         StageRecord(
             stage_id=stage_id,
@@ -202,6 +222,7 @@ async def execute_text_stage(
             usage=completion.usage,
             estimated_input_tokens=est_in,
             status=ExecutionStatus.SUCCEEDED,
+            finish_reason=completion.finish_reason,
         ),
         completion.content,
     )
@@ -232,13 +253,18 @@ async def execute_structured_stage(
         )
         for idx, m in enumerate(messages)
     )
+    eff_options = (
+        options.model_copy(update={"response_format": "json_object"})
+        if options is not None and options.response_format == "text"
+        else options
+    )
     try:
         completion, est_in = await ctx.call(
             stage_id,
             augmented,
             schema=schema,
             temperature=temperature,
-            options=options,
+            options=eff_options,
         )
     except ContextExecutionError as exc:
         return (
@@ -249,6 +275,26 @@ async def execute_structured_stage(
                 schema_used=schema,
                 status=exc.status,
                 error=str(exc),
+            ),
+            None,
+        )
+    if is_length_truncation(completion.finish_reason):
+        return (
+            StageRecord(
+                stage_id=stage_id,
+                name=name,
+                messages=augmented,
+                schema_used=schema,
+                raw_output=completion.content,
+                attempts=completion.attempts,
+                usage=completion.usage,
+                estimated_input_tokens=est_in,
+                status=ExecutionStatus.OUTPUT_TRUNCATED,
+                error=(
+                    f"Structured output truncated by provider "
+                    f"(finish_reason={completion.finish_reason}) during stage '{stage_id}'."
+                ),
+                finish_reason=completion.finish_reason,
             ),
             None,
         )
@@ -267,6 +313,7 @@ async def execute_structured_stage(
                 estimated_input_tokens=est_in,
                 status=ExecutionStatus.VALIDATION_FAILED,
                 error=f"Malformed structured output: {exc.errors()[0]['msg']}",
+                finish_reason=completion.finish_reason,
             ),
             None,
         )
@@ -282,6 +329,7 @@ async def execute_structured_stage(
             usage=completion.usage,
             estimated_input_tokens=est_in,
             status=ExecutionStatus.SUCCEEDED,
+            finish_reason=completion.finish_reason,
         ),
         parsed,
     )

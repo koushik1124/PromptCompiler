@@ -4,7 +4,6 @@ from collections.abc import AsyncIterator
 from contextlib import suppress
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, StreamingResponse
@@ -120,7 +119,7 @@ def create_app(
             )
         return JSONResponse(
             status_code=422,
-            content={"detail": jsonable_encoder(exc.errors())},
+            content={"detail": "Invalid request body."},
         )
 
     @api.get("/health")
@@ -157,7 +156,11 @@ def create_app(
         except ValidationError as exc:
             return JSONResponse(  # type: ignore[return-value]
                 status_code=422,
-                content={"detail": jsonable_encoder(exc.errors())},
+                content={
+                    "detail": exc.errors(
+                        include_input=False, include_context=False, include_url=False
+                    )
+                },
             )
         return route_strategy(parsed.pir, parsed.config, registry=registry)
 
@@ -169,7 +172,11 @@ def create_app(
         except ValidationError as exc:
             return JSONResponse(  # type: ignore[return-value]
                 status_code=422,
-                content={"detail": jsonable_encoder(exc.errors())},
+                content={
+                    "detail": exc.errors(
+                        include_input=False, include_context=False, include_url=False
+                    )
+                },
             )
         try:
             return service.compile_pir(parsed)
@@ -184,7 +191,11 @@ def create_app(
         except ValidationError as exc:
             return JSONResponse(  # type: ignore[return-value]
                 status_code=422,
-                content={"detail": jsonable_encoder(exc.errors())},
+                content={
+                    "detail": exc.errors(
+                        include_input=False, include_context=False, include_url=False
+                    )
+                },
             )
         try:
             adapter = _resolve_provider()
@@ -204,7 +215,11 @@ def create_app(
         except ValidationError as exc:
             return JSONResponse(  # type: ignore[return-value]
                 status_code=422,
-                content={"detail": jsonable_encoder(exc.errors())},
+                content={
+                    "detail": exc.errors(
+                        include_input=False, include_context=False, include_url=False
+                    )
+                },
             )
         try:
             adapter = _resolve_provider()

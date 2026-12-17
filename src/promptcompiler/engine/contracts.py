@@ -17,6 +17,7 @@ class ExecutionStatus(StrEnum):
     DEADLINE_EXCEEDED = "deadline_exceeded"
     CANCELLED = "cancelled"
     VALIDATION_FAILED = "validation_failed"
+    OUTPUT_TRUNCATED = "output_truncated"
     PROVIDER_FAILED = "provider_failed"
 
 
@@ -51,6 +52,16 @@ class TechniqueConfig(Contract):
     allow_creative_self_consistency: bool = False
 
 
+class StageOutputTokenLimits(Contract):
+    """Provisional stage-specific output ceilings; not verified model capabilities."""
+
+    pir_analysis: int = Field(default=2048, ge=64, le=32768)
+    structured_intermediate: int = Field(default=1536, ge=64, le=32768)
+    verification_answer: int = Field(default=512, ge=64, le=32768)
+    feedback: int = Field(default=768, ge=64, le=32768)
+    final_answer: int = Field(default=600, ge=64, le=32768)
+
+
 class ExecutionBudget(Contract):
     max_provider_attempts: int = Field(default=12, ge=1, le=100)
     max_candidate_generations: int = Field(default=5, ge=1, le=20)
@@ -58,10 +69,13 @@ class ExecutionBudget(Contract):
     max_subproblems: int = Field(default=5, ge=1, le=12)
     max_verification_questions: int = Field(default=5, ge=1, le=12)
     max_output_tokens_per_call: int | None = Field(default=None, ge=1, le=32768)
+    stage_output_limits: StageOutputTokenLimits | None = None
     max_estimated_input_tokens: int = Field(default=40000, ge=100, le=1000000)
     max_cumulative_tokens: int | None = Field(default=None, ge=100, le=1000000)
     request_timeout_seconds: float = Field(default=30.0, gt=0.0, le=120.0)
     deadline_seconds: float | None = Field(default=120.0, gt=0.0, le=3600.0)
+    min_attempt_spacing_seconds: float = Field(default=0.0, ge=0.0, le=60.0)
+    disable_parallel_stages: bool = False
 
 
 class TechniqueInput(Contract):
@@ -75,6 +89,7 @@ class BudgetConsumption(Contract):
     reserved_requests: int
     actual_provider_attempts: int
     logical_calls: int
+    locally_blocked_operations: int = 0
     estimated_input_tokens: int
     reported_prompt_tokens: int | None
     reported_completion_tokens: int | None
@@ -107,6 +122,7 @@ class StageRecord(Contract):
     estimated_input_tokens: int = 0
     status: ExecutionStatus
     error: str | None = None
+    finish_reason: str | None = None
 
 
 class ValidationResult(Contract):

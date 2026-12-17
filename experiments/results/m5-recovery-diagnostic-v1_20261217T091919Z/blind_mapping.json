@@ -1,0 +1,10 @@
+{
+  "package_version": "1.0",
+  "experiment_id": "m5-recovery-diagnostic-v1",
+  "seed": 42,
+  "mappings": {
+    "m5-dev-02": {
+      "Candidate A": "P1"
+    }
+  }
+}

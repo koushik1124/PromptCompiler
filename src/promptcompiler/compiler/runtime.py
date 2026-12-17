@@ -11,6 +11,7 @@ from ..engine.context import ExecutionContext
 from ..engine.contracts import (
     BudgetConsumption,
     ExampleEntry,
+    ExecutionBudget,
     ExecutionEvent,
     ExecutionStatus,
     IntermediateArtifact,
@@ -52,6 +53,7 @@ from ..engine.techniques.self_consistency import (
 from ..engine.techniques.self_refine import RefinementFeedback
 from ..engine.templates import load_technique_template
 from ..pir import PIR, Contract
+from ..providers.base import GenerationOptions
 from ..routing.registry import TechniqueId
 from .output_validator import FinalOutputValidationReport, validate_final_output
 from .plan import (
@@ -70,6 +72,7 @@ class RuntimeStatus(StrEnum):
     CLARIFICATION_REQUIRED = "CLARIFICATION_REQUIRED"
     INFEASIBLE = "INFEASIBLE"
     VALIDATION_FAILED = "VALIDATION_FAILED"
+    OUTPUT_TRUNCATED = "OUTPUT_TRUNCATED"
     PROVIDER_FAILED = "PROVIDER_FAILED"
     BUDGET_EXHAUSTED = "BUDGET_EXHAUSTED"
     DEADLINE_EXCEEDED = "DEADLINE_EXCEEDED"
@@ -100,7 +103,36 @@ class CompiledExecutionResult(Contract):
     events: tuple[ExecutionEvent, ...] = ()
     limitations: tuple[str, ...] = ()
     failure_reason: str | None = None
+    truncated_stage: str | None = None
+    finish_reason: str | None = None
     simulated: bool = False
+
+
+def _stage_options(
+    base_options: GenerationOptions,
+    bounds: ExecutionBudget,
+    op: OperationType,
+) -> GenerationOptions:
+    limits = bounds.stage_output_limits
+    if limits is None:
+        return base_options
+    if op == OperationType.VERIFICATION_ANSWERING:
+        limit = limits.verification_answer
+    elif op == OperationType.FEEDBACK_GENERATION:
+        limit = limits.feedback
+    elif op in (
+        OperationType.META_PROMPT_GENERATION,
+        OperationType.DECOMPOSITION,
+        OperationType.SUBPROBLEM_EXECUTION,
+        OperationType.PLAN_GENERATION,
+        OperationType.CANDIDATE_GENERATION,
+        OperationType.VERIFICATION_QUESTION_GENERATION,
+        OperationType.VERIFICATION_REVISION,
+    ):
+        limit = limits.structured_intermediate
+    else:
+        limit = limits.final_answer
+    return base_options.model_copy(update={"max_output_tokens": limit})
 
 
 def _map_exec_status(status: ExecutionStatus) -> RuntimeStatus:
@@ -112,6 +144,7 @@ def _map_exec_status(status: ExecutionStatus) -> RuntimeStatus:
         ExecutionStatus.DEADLINE_EXCEEDED: RuntimeStatus.DEADLINE_EXCEEDED,
         ExecutionStatus.CANCELLED: RuntimeStatus.CANCELLED,
         ExecutionStatus.VALIDATION_FAILED: RuntimeStatus.VALIDATION_FAILED,
+        ExecutionStatus.OUTPUT_TRUNCATED: RuntimeStatus.OUTPUT_TRUNCATED,
         ExecutionStatus.PROVIDER_FAILED: RuntimeStatus.PROVIDER_FAILED,
         ExecutionStatus.FAILED: RuntimeStatus.PROVIDER_FAILED,
     }
@@ -299,6 +332,14 @@ async def execute_compiled_plan(
     async def _fail_return(
         status: RuntimeStatus, reason: str
     ) -> CompiledExecutionResult:
+        trunc_rec = next(
+            (
+                r
+                for r in reversed(stage_records)
+                if r.status == ExecutionStatus.OUTPUT_TRUNCATED
+            ),
+            None,
+        )
         await _emit(on_event, ev_counter, "execution_failed", reason)
         return CompiledExecutionResult(
             plan_id=plan.plan_id,
@@ -311,6 +352,8 @@ async def execute_compiled_plan(
             events=ctx.events,
             limitations=tuple(dict.fromkeys(limitations)),
             failure_reason=reason,
+            truncated_stage=trunc_rec.stage_id if trunc_rec is not None else None,
+            finish_reason=trunc_rec.finish_reason if trunc_rec is not None else None,
             simulated=(ctx.provider.name == "fake"),
         )
 
@@ -324,6 +367,7 @@ async def execute_compiled_plan(
         )
 
         op = st.operation_type
+        options = _stage_options(plan.generation_options, plan.execution_bounds, op)
         if op == OperationType.EXAMPLE_SELECTION:
             selected, rationale = select_relevant_examples(tech_input)
             store[st.output_artifact] = selected
@@ -675,6 +719,7 @@ async def execute_compiled_plan(
                 idx: int,
                 cand_stage_id: str = st.stage_id,
                 cand_msgs: tuple[PromptMessage, ...] = base_msgs,
+                cand_opts: GenerationOptions = options,
             ) -> tuple[StageRecord, CandidateAnswer | None]:
                 rec, cand = await execute_structured_stage(
                     ctx=ctx,
@@ -682,7 +727,7 @@ async def execute_compiled_plan(
                     name=f"Independent Candidate {idx}",
                     messages=cand_msgs,
                     model_cls=CandidateAnswer,
-                    options=options,
+                    options=cand_opts,
                 )
                 await _emit(
                     on_event,
@@ -694,9 +739,12 @@ async def execute_compiled_plan(
                 )
                 return rec, cand
 
-            cand_results = await asyncio.gather(
-                *(_run_cand(i) for i in range(1, cand_n + 1))
-            )
+            if plan.execution_bounds.disable_parallel_stages:
+                cand_results = [await _run_cand(i) for i in range(1, cand_n + 1)]
+            else:
+                cand_results = list(
+                    await asyncio.gather(*(_run_cand(i) for i in range(1, cand_n + 1)))
+                )
             valid_cands: list[CandidateAnswer] = []
             for rec, cand in cand_results:
                 stage_records.append(rec)
@@ -816,7 +864,11 @@ async def execute_compiled_plan(
                         ),
                     ),
                     model_cls=RefinementFeedback,
-                    options=options,
+                    options=_stage_options(
+                        plan.generation_options,
+                        plan.execution_bounds,
+                        fb_stage_def.operation_type,
+                    ),
                 )
                 stage_records.append(fb_rec)
                 if feedback is None:
@@ -916,7 +968,14 @@ async def execute_compiled_plan(
                 IntermediateArtifact(
                     artifact_type="refinement_history",
                     stage_id=st.stage_id,
-                    data={"iterations": history, "termination": stop_reason},
+                    data={
+                        "initial_output": store[draft_key],
+                        "deterministic_validation_before": validate_final_output(
+                            pir, store[draft_key]
+                        ).model_dump(mode="json"),
+                        "iterations": history,
+                        "termination": stop_reason,
+                    },
                 )
             )
 
@@ -985,6 +1044,7 @@ async def execute_compiled_plan(
                 q_item: Any,
                 ans_stage_id: str = st.stage_id,
                 ans_sys: str = f"{t_cove.stages['answer_verification_factored']}\n\n{envelope}",
+                ans_opts: GenerationOptions = options,
             ) -> tuple[StageRecord, VerificationAnswer | None]:
                 return await execute_structured_stage(
                     ctx=ctx,
@@ -1009,10 +1069,13 @@ async def execute_compiled_plan(
                         ),
                     ),
                     model_cls=VerificationAnswer,
-                    options=options,
+                    options=ans_opts,
                 )
 
-            ans_pairs = await asyncio.gather(*(_ans(q) for q in qs))
+            if plan.execution_bounds.disable_parallel_stages:
+                ans_pairs = [await _ans(q) for q in qs]
+            else:
+                ans_pairs = list(await asyncio.gather(*(_ans(q) for q in qs)))
             answers: list[VerificationAnswer] = []
             for rec, ans in ans_pairs:
                 stage_records.append(rec)

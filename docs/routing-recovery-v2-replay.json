@@ -1,0 +1,996 @@
+{
+  "mode": "Offline FakeProvider replay. Analysis tokens from prior live capture. Generated output simulated, generation tokens unreported. Pacing uses virtual time.",
+  "fixture": "tests/fixtures/pir_evidence_v2.json",
+  "config": "experiments/configs/m5_p1_recovery_v2.json",
+  "prompt_version": "analyzer-v2",
+  "prompt_sha256": "5f02eecf9ce99e2447337ba6dd61dd43cbe3ba4817bad65744fcb7048397e38b",
+  "before": {
+    "features": {
+      "task_category": "analysis",
+      "task_complexity": "simple",
+      "has_primary_objective": true,
+      "objective_count": 1,
+      "objective_relationships": "single",
+      "sequential_dependencies": {
+        "value": "yes",
+        "source": "explicit",
+        "evidence": [
+          "5 ordered instructions"
+        ]
+      },
+      "decomposability": {
+        "value": "yes",
+        "source": "explicit",
+        "evidence": [
+          "instructions_count=5",
+          "mandatory_constraints=6"
+        ]
+      },
+      "reasoning_requirements": {
+        "value": "no",
+        "source": "none",
+        "evidence": []
+      },
+      "creativity_requirements": {
+        "value": "no",
+        "source": "none",
+        "evidence": []
+      },
+      "evidence_requirements": {
+        "value": "no",
+        "source": "none",
+        "evidence": []
+      },
+      "external_knowledge_requirements": {
+        "value": "no",
+        "source": "none",
+        "evidence": []
+      },
+      "structured_output_requirements": {
+        "value": "yes",
+        "source": "explicit",
+        "evidence": [
+          "raw JSON object",
+          "numeric total_eur",
+          "zero markdown fences"
+        ]
+      },
+      "verification_requirements": {
+        "value": "yes",
+        "source": "inferred",
+        "evidence": [
+          "Validate that the output parses as JSON",
+          "Check that total_eur is a number",
+          "Check that the output does not contain markdown fence characters"
+        ]
+      },
+      "verification_is_mandatory": true,
+      "external_verification_required": false,
+      "objective_answer_comparability": {
+        "value": "yes",
+        "source": "explicit",
+        "evidence": [
+          "Extract vendor_name, invoice_number, and total_eur as a raw JSON object with numeric total_eur and zero markdown fences from the billing notice: 'Northwind Freight issued invoice INV-4092 for 1280 EUR payable net 30.'"
+        ]
+      },
+      "available_examples": {
+        "value": "no",
+        "source": "none",
+        "evidence": []
+      },
+      "has_negative_constraints": false,
+      "mandatory_constraints": [
+        "raw JSON object",
+        "numeric total_eur",
+        "zero markdown fences",
+        "raw JSON object",
+        "numeric total_eur",
+        "zero markdown fences"
+      ],
+      "preference_constraints": [],
+      "mandatory_constraint_count": 6,
+      "preference_constraint_count": 0,
+      "blocking_ambiguities": [],
+      "non_blocking_ambiguities": [],
+      "contradictions": [],
+      "execution_budget_items": [],
+      "has_explicit_budget_preference": false,
+      "required_capabilities": [],
+      "mandatory_required_capabilities": [],
+      "available_capabilities": [],
+      "unmet_required_capabilities": [],
+      "missing_mandatory_inputs": []
+    },
+    "candidates": [
+      {
+        "candidate": [
+          "contrastive_prompting",
+          "least_to_most",
+          "meta_prompting",
+          "chain_of_verification"
+        ],
+        "calls": [
+          8,
+          14
+        ],
+        "tokens": [
+          3400,
+          11000
+        ],
+        "feasible": false,
+        "stages": [
+          {
+            "stage_id": "meta_scaffold",
+            "name": "Construct Task-Specific Prompt Scaffolding",
+            "technique_id": "meta_prompting",
+            "purpose": "Synthesize structured prompt scaffolding preserving all mandatory PIR constraints.",
+            "depends_on": [],
+            "shared_with_techniques": [],
+            "estimated_calls_min": 1,
+            "estimated_calls_max": 1,
+            "estimated_tokens_min": 450,
+            "estimated_tokens_max": 1300,
+            "executed": false
+          },
+          {
+            "stage_id": "decompose_subproblems",
+            "name": "Sequential Subproblem Decomposition & Solve",
+            "technique_id": "least_to_most",
+            "purpose": "Decompose into ordered subproblems and solve sequentially.",
+            "depends_on": [
+              "meta_scaffold"
+            ],
+            "shared_with_techniques": [
+              "contrastive_prompting"
+            ],
+            "estimated_calls_min": 3,
+            "estimated_calls_max": 6,
+            "estimated_tokens_min": 1050,
+            "estimated_tokens_max": 4100,
+            "executed": false
+          },
+          {
+            "stage_id": "verify_and_revise",
+            "name": "Chain-of-Verification Check & Revision",
+            "technique_id": "chain_of_verification",
+            "purpose": "Run verification questions via internal model checking and revise unsupported claims.",
+            "depends_on": [
+              "decompose_subproblems"
+            ],
+            "shared_with_techniques": [],
+            "estimated_calls_min": 3,
+            "estimated_calls_max": 6,
+            "estimated_tokens_min": 1000,
+            "estimated_tokens_max": 3400,
+            "executed": false
+          }
+        ]
+      },
+      {
+        "candidate": [
+          "contrastive_prompting",
+          "least_to_most",
+          "chain_of_verification"
+        ],
+        "calls": [
+          7,
+          13
+        ],
+        "tokens": [
+          2950,
+          9700
+        ],
+        "feasible": false,
+        "stages": [
+          {
+            "stage_id": "decompose_subproblems",
+            "name": "Sequential Subproblem Decomposition & Solve",
+            "technique_id": "least_to_most",
+            "purpose": "Decompose into ordered subproblems and solve sequentially.",
+            "depends_on": [],
+            "shared_with_techniques": [
+              "contrastive_prompting"
+            ],
+            "estimated_calls_min": 3,
+            "estimated_calls_max": 6,
+            "estimated_tokens_min": 1050,
+            "estimated_tokens_max": 4100,
+            "executed": false
+          },
+          {
+            "stage_id": "verify_and_revise",
+            "name": "Chain-of-Verification Check & Revision",
+            "technique_id": "chain_of_verification",
+            "purpose": "Run verification questions via internal model checking and revise unsupported claims.",
+            "depends_on": [
+              "decompose_subproblems"
+            ],
+            "shared_with_techniques": [],
+            "estimated_calls_min": 3,
+            "estimated_calls_max": 6,
+            "estimated_tokens_min": 1000,
+            "estimated_tokens_max": 3400,
+            "executed": false
+          }
+        ]
+      }
+    ],
+    "reason": [
+      "Minimum mandatory strategy requires 7..13 calls, 2950..9700 tokens, and 2 stages, exceeding budget (max_calls=5, max_tokens=16000, max_stages=6)."
+    ]
+  },
+  "strategy": {
+    "observed_analysis": {
+      "attempts": 1,
+      "reported_tokens": 3545
+    },
+    "estimated_future_tokens": [
+      450,
+      1600
+    ],
+    "schema_version": "1.0",
+    "router_version": "strategy-router-v1",
+    "pir_reference": {
+      "schema_version": "1.0",
+      "task_category": "analysis",
+      "original_instruction_sha256": "78ae09ac24d4e34d"
+    },
+    "extracted_features": {
+      "task_category": "analysis",
+      "task_complexity": "simple",
+      "has_primary_objective": true,
+      "objective_count": 1,
+      "objective_relationships": "single",
+      "sequential_dependencies": {
+        "value": "no",
+        "source": "none",
+        "evidence": []
+      },
+      "decomposability": {
+        "value": "no",
+        "source": "none",
+        "evidence": []
+      },
+      "reasoning_requirements": {
+        "value": "no",
+        "source": "none",
+        "evidence": []
+      },
+      "creativity_requirements": {
+        "value": "no",
+        "source": "none",
+        "evidence": []
+      },
+      "evidence_requirements": {
+        "value": "no",
+        "source": "none",
+        "evidence": []
+      },
+      "external_knowledge_requirements": {
+        "value": "no",
+        "source": "none",
+        "evidence": []
+      },
+      "structured_output_requirements": {
+        "value": "yes",
+        "source": "explicit",
+        "evidence": [
+          "raw JSON object",
+          "numeric total_eur",
+          "zero markdown fences"
+        ]
+      },
+      "verification_requirements": {
+        "value": "yes",
+        "source": "inferred",
+        "evidence": [
+          "Validate that the output parses as JSON",
+          "Check that total_eur is a number",
+          "Check that the output does not contain markdown fence characters"
+        ]
+      },
+      "verification_is_mandatory": true,
+      "verification_obligations": [
+        {
+          "requirement": {
+            "text": "Validate that the output parses as JSON",
+            "source": "inferred",
+            "strength": "mandatory",
+            "rationale": "Ensures the 'raw JSON object' constraint is met."
+          },
+          "mechanism": "structural",
+          "covered": true,
+          "check": "json_syntax",
+          "field": null
+        },
+        {
+          "requirement": {
+            "text": "Check that total_eur is a number",
+            "source": "inferred",
+            "strength": "mandatory",
+            "rationale": "Ensures the 'numeric total_eur' constraint is met."
+          },
+          "mechanism": "structural",
+          "covered": true,
+          "check": "numeric_type",
+          "field": "total_eur"
+        },
+        {
+          "requirement": {
+            "text": "Check that the output does not contain markdown fence characters",
+            "source": "inferred",
+            "strength": "mandatory",
+            "rationale": "Ensures the 'zero markdown fences' constraint is met."
+          },
+          "mechanism": "structural",
+          "covered": true,
+          "check": "no_markdown_fences",
+          "field": null
+        }
+      ],
+      "model_verification_required": false,
+      "unresolved_verification": [],
+      "raw_constraint_count": 6,
+      "raw_mandatory_constraint_count": 6,
+      "distinct_constraint_count": 3,
+      "external_verification_required": false,
+      "objective_answer_comparability": {
+        "value": "yes",
+        "source": "explicit",
+        "evidence": [
+          "Extract vendor_name, invoice_number, and total_eur as a raw JSON object with numeric total_eur and zero markdown fences from the billing notice: 'Northwind Freight issued invoice INV-4092 for 1280 EUR payable net 30.'"
+        ]
+      },
+      "available_examples": {
+        "value": "no",
+        "source": "none",
+        "evidence": []
+      },
+      "has_negative_constraints": false,
+      "mandatory_constraints": [
+        "raw JSON object",
+        "numeric total_eur",
+        "zero markdown fences"
+      ],
+      "preference_constraints": [],
+      "mandatory_constraint_count": 3,
+      "preference_constraint_count": 0,
+      "blocking_ambiguities": [],
+      "non_blocking_ambiguities": [],
+      "contradictions": [],
+      "execution_budget_items": [],
+      "has_explicit_budget_preference": false,
+      "required_capabilities": [],
+      "mandatory_required_capabilities": [],
+      "available_capabilities": [],
+      "unmet_required_capabilities": [],
+      "missing_mandatory_inputs": []
+    },
+    "routing_status": "READY",
+    "selected_techniques": [
+      "direct_prompting",
+      "contrastive_prompting"
+    ],
+    "excluded_techniques": [
+      {
+        "technique_id": "meta_prompting",
+        "status": "applicable",
+        "reasons": [
+          "Task combines multiple constraints, complexity, or structured creative specifications where tailored prompt scaffolding preserves requirements."
+        ]
+      },
+      {
+        "technique_id": "dynamic_few_shot",
+        "status": "blocked_prerequisite",
+        "reasons": [
+          "Relevant available examples in PIR context/inputs"
+        ]
+      },
+      {
+        "technique_id": "least_to_most",
+        "status": "not_applicable",
+        "reasons": [
+          "task_not_decomposable"
+        ]
+      },
+      {
+        "technique_id": "plan_and_solve",
+        "status": "not_applicable",
+        "reasons": [
+          "task_not_decomposable"
+        ]
+      },
+      {
+        "technique_id": "self_consistency",
+        "status": "not_applicable",
+        "reasons": [
+          "requires_comparable_reasoning_task"
+        ]
+      },
+      {
+        "technique_id": "chain_of_verification",
+        "status": "not_applicable",
+        "reasons": [
+          "no_verifiable_claims_or_verification_criteria"
+        ]
+      },
+      {
+        "technique_id": "self_refine",
+        "status": "applicable",
+        "reasons": [
+          "Actionable constraints or quality criteria enable bounded iterative critique and refinement (up to 1 iterations; 1 feedback + 1 refine call per iteration)."
+        ]
+      }
+    ],
+    "applicability_results": [
+      {
+        "technique_id": "direct_prompting",
+        "status": "applicable",
+        "supporting_features": [
+          "task_complexity=simple",
+          "objective_count=1"
+        ],
+        "matched_conditions": [
+          "simple_or_self_contained_task"
+        ],
+        "unmet_prerequisites": [],
+        "exclusion_reasons": [],
+        "rule_rationale": "Task is self-contained without decomposition, external evidence, or mandatory multi-pass verification requirements; direct prompting minimizes overhead.",
+        "estimated_calls_min": 1,
+        "estimated_calls_max": 1,
+        "estimated_token_overhead_min": 0,
+        "estimated_token_overhead_max": 200
+      },
+      {
+        "technique_id": "meta_prompting",
+        "status": "applicable",
+        "supporting_features": [
+          "mandatory_constraints=3"
+        ],
+        "matched_conditions": [
+          "task_specific_instruction_scaffolding"
+        ],
+        "unmet_prerequisites": [],
+        "exclusion_reasons": [],
+        "rule_rationale": "Task combines multiple constraints, complexity, or structured creative specifications where tailored prompt scaffolding preserves requirements.",
+        "estimated_calls_min": 2,
+        "estimated_calls_max": 2,
+        "estimated_token_overhead_min": 450,
+        "estimated_token_overhead_max": 1300
+      },
+      {
+        "technique_id": "dynamic_few_shot",
+        "status": "blocked_prerequisite",
+        "supporting_features": [],
+        "matched_conditions": [],
+        "unmet_prerequisites": [
+          "Relevant available examples in PIR context/inputs"
+        ],
+        "exclusion_reasons": [],
+        "rule_rationale": "No demonstration examples were supplied in available_context or provided inputs; router refuses to assume an external example store.",
+        "estimated_calls_min": 0,
+        "estimated_calls_max": 0,
+        "estimated_token_overhead_min": 0,
+        "estimated_token_overhead_max": 0
+      },
+      {
+        "technique_id": "contrastive_prompting",
+        "status": "applicable",
+        "supporting_features": [
+          "structured_output_boundary",
+          "strict_constraints=3"
+        ],
+        "matched_conditions": [
+          "valid_vs_invalid_output_distinction"
+        ],
+        "unmet_prerequisites": [],
+        "exclusion_reasons": [],
+        "rule_rationale": "Explicit negative constraints or strict format boundaries benefit from contrasting compliant versus non-compliant output patterns.",
+        "estimated_calls_min": 0,
+        "estimated_calls_max": 0,
+        "estimated_token_overhead_min": 150,
+        "estimated_token_overhead_max": 500
+      },
+      {
+        "technique_id": "least_to_most",
+        "status": "not_applicable",
+        "supporting_features": [],
+        "matched_conditions": [],
+        "unmet_prerequisites": [],
+        "exclusion_reasons": [
+          "task_not_decomposable"
+        ],
+        "rule_rationale": "Task does not exhibit decomposable multi-part structure.",
+        "estimated_calls_min": 0,
+        "estimated_calls_max": 0,
+        "estimated_token_overhead_min": 0,
+        "estimated_token_overhead_max": 0
+      },
+      {
+        "technique_id": "plan_and_solve",
+        "status": "not_applicable",
+        "supporting_features": [],
+        "matched_conditions": [],
+        "unmet_prerequisites": [],
+        "exclusion_reasons": [
+          "task_not_decomposable"
+        ],
+        "rule_rationale": "Task does not require multi-step planning decomposition.",
+        "estimated_calls_min": 0,
+        "estimated_calls_max": 0,
+        "estimated_token_overhead_min": 0,
+        "estimated_token_overhead_max": 0
+      },
+      {
+        "technique_id": "self_consistency",
+        "status": "not_applicable",
+        "supporting_features": [],
+        "matched_conditions": [],
+        "unmet_prerequisites": [],
+        "exclusion_reasons": [
+          "requires_comparable_reasoning_task"
+        ],
+        "rule_rationale": "Task lacks both analytical reasoning requirements and objectively comparable candidate outputs.",
+        "estimated_calls_min": 0,
+        "estimated_calls_max": 0,
+        "estimated_token_overhead_min": 0,
+        "estimated_token_overhead_max": 0
+      },
+      {
+        "technique_id": "chain_of_verification",
+        "status": "not_applicable",
+        "supporting_features": [],
+        "matched_conditions": [],
+        "unmet_prerequisites": [],
+        "exclusion_reasons": [
+          "no_verifiable_claims_or_verification_criteria"
+        ],
+        "rule_rationale": "No verification obligation requires model checking.",
+        "estimated_calls_min": 0,
+        "estimated_calls_max": 0,
+        "estimated_token_overhead_min": 0,
+        "estimated_token_overhead_max": 0
+      },
+      {
+        "technique_id": "self_refine",
+        "status": "applicable",
+        "supporting_features": [
+          "verification_criteria",
+          "structured_output_criteria",
+          "mandatory_constraints=3"
+        ],
+        "matched_conditions": [
+          "actionable_feedback_and_bounded_iterations"
+        ],
+        "unmet_prerequisites": [],
+        "exclusion_reasons": [],
+        "rule_rationale": "Actionable constraints or quality criteria enable bounded iterative critique and refinement (up to 1 iterations; 1 feedback + 1 refine call per iteration).",
+        "estimated_calls_min": 2,
+        "estimated_calls_max": 3,
+        "estimated_token_overhead_min": 800,
+        "estimated_token_overhead_max": 3600
+      }
+    ],
+    "selection_rationale": [
+      "Task is self-contained without decomposition, external evidence, or mandatory multi-pass verification requirements; direct prompting minimizes overhead.",
+      "Local validation: json_syntax",
+      "Local validation: numeric_type",
+      "Local validation: no_markdown_fences",
+      "Explicit negative constraints or strict format boundaries benefit from contrasting compliant versus non-compliant output patterns."
+    ],
+    "required_capabilities": [],
+    "proposed_stages": [
+      {
+        "stage_id": "direct_generate",
+        "name": "Direct Execution",
+        "technique_id": "direct_prompting",
+        "purpose": "Single-pass execution preserving explicit constraints.",
+        "depends_on": [],
+        "shared_with_techniques": [
+          "contrastive_prompting"
+        ],
+        "estimated_calls_min": 1,
+        "estimated_calls_max": 1,
+        "estimated_tokens_min": 450,
+        "estimated_tokens_max": 1600,
+        "executed": false
+      }
+    ],
+    "stage_dependencies": {
+      "direct_generate": []
+    },
+    "expected_model_call_range": [
+      2,
+      2
+    ],
+    "estimated_token_overhead": [
+      3995,
+      5145
+    ],
+    "execution_budget": {
+      "max_model_calls": 5,
+      "max_estimated_tokens": 16000,
+      "max_refinement_iterations": 1,
+      "max_candidate_generations": 3,
+      "max_execution_stages": 6,
+      "available_capabilities": [],
+      "include_analysis_in_budget": true
+    },
+    "analysis_included_in_budget": true,
+    "budget_feasible": true,
+    "clarification_required": false,
+    "clarification_questions": [],
+    "unmet_prerequisites": [],
+    "infeasibility_reasons": [],
+    "limitations": [
+      "Milestone 2 produces a deterministic proposed strategy plan only; multi-technique compiled execution remains Milestone 4.",
+      "Individual techniques are implemented in promptcompiler.engine for single-technique execution without public REST execution.",
+      "Future consumption is estimated. Analysis uses reported consumption when available and static estimates otherwise.",
+      "Budget includes PIR analysis."
+    ]
+  },
+  "compiled": {
+    "plan_id": "plan-10a1fd90d5481b97",
+    "schema_version": "1.0",
+    "compiler_version": "prompt-compiler-v1",
+    "pir_reference": {
+      "schema_version": "1.0",
+      "task_category": "analysis",
+      "original_instruction_sha256": "78ae09ac24d4e34d"
+    },
+    "strategy_plan_reference": {
+      "schema_version": "1.0",
+      "router_version": "strategy-router-v1",
+      "routing_status": "READY"
+    },
+    "compilation_status": "COMPILED",
+    "selected_techniques": [
+      "direct_prompting",
+      "contrastive_prompting"
+    ],
+    "stages": [
+      {
+        "stage_id": "select_contrastive_pairs",
+        "name": "Select or Construct Contrastive Pairs",
+        "operation_type": "contrastive_pair_selection",
+        "source_techniques": [
+          "contrastive_prompting"
+        ],
+        "depends_on": [],
+        "input_artifacts": [
+          "pir"
+        ],
+        "output_artifact": "contrastive_pairs",
+        "template_id": "contrastive_prompting-v1",
+        "template_version": "1.0",
+        "conditional_rule": null,
+        "dynamic_expansion": {
+          "is_dynamic": false,
+          "max_expansions": 1,
+          "expansion_source": null
+        },
+        "estimated_calls_min": 0,
+        "estimated_calls_max": 0,
+        "estimated_tokens_min": 0,
+        "estimated_tokens_max": 0,
+        "is_mandatory": true
+      },
+      {
+        "stage_id": "construct_prompt",
+        "name": "Construct Protected Execution Prompt",
+        "operation_type": "prompt_construction",
+        "source_techniques": [
+          "direct_prompting",
+          "contrastive_prompting"
+        ],
+        "depends_on": [
+          "select_contrastive_pairs"
+        ],
+        "input_artifacts": [
+          "pir",
+          "contrastive_pairs"
+        ],
+        "output_artifact": "compiled_prompt_bundle",
+        "template_id": null,
+        "template_version": null,
+        "conditional_rule": null,
+        "dynamic_expansion": {
+          "is_dynamic": false,
+          "max_expansions": 1,
+          "expansion_source": null
+        },
+        "estimated_calls_min": 0,
+        "estimated_calls_max": 0,
+        "estimated_tokens_min": 100,
+        "estimated_tokens_max": 400,
+        "is_mandatory": true
+      },
+      {
+        "stage_id": "primary_generate",
+        "name": "Generate Primary Draft Answer",
+        "operation_type": "primary_generation",
+        "source_techniques": [
+          "direct_prompting",
+          "contrastive_prompting"
+        ],
+        "depends_on": [
+          "construct_prompt"
+        ],
+        "input_artifacts": [
+          "compiled_prompt_bundle"
+        ],
+        "output_artifact": "draft_answer",
+        "template_id": "direct_prompting-v1",
+        "template_version": "1.0",
+        "conditional_rule": null,
+        "dynamic_expansion": {
+          "is_dynamic": false,
+          "max_expansions": 1,
+          "expansion_source": null
+        },
+        "estimated_calls_min": 1,
+        "estimated_calls_max": 1,
+        "estimated_tokens_min": 300,
+        "estimated_tokens_max": 900,
+        "is_mandatory": true
+      },
+      {
+        "stage_id": "validate_final_output",
+        "name": "Validate Final Output Deterministically",
+        "operation_type": "output_validation",
+        "source_techniques": [],
+        "depends_on": [
+          "primary_generate"
+        ],
+        "input_artifacts": [
+          "pir",
+          "draft_answer"
+        ],
+        "output_artifact": "validation_report",
+        "template_id": null,
+        "template_version": null,
+        "conditional_rule": null,
+        "dynamic_expansion": {
+          "is_dynamic": false,
+          "max_expansions": 1,
+          "expansion_source": null
+        },
+        "estimated_calls_min": 0,
+        "estimated_calls_max": 0,
+        "estimated_tokens_min": 0,
+        "estimated_tokens_max": 0,
+        "is_mandatory": true
+      }
+    ],
+    "stage_dependencies": {
+      "select_contrastive_pairs": [],
+      "construct_prompt": [
+        "select_contrastive_pairs"
+      ],
+      "primary_generate": [
+        "construct_prompt"
+      ],
+      "validate_final_output": [
+        "primary_generate"
+      ]
+    },
+    "model_profile": {
+      "provider": "fake",
+      "model": "qwen/qwen3.8-27b",
+      "known": true,
+      "supported_response_formats": [
+        "json_schema",
+        "json_object",
+        "text"
+      ],
+      "structured_output_support": "json_schema_strict",
+      "supports_temperature": "yes",
+      "supports_top_p": "yes",
+      "supports_max_output_tokens": "yes",
+      "context_window_tokens": null,
+      "max_output_tokens_limit": null,
+      "supported_message_roles": [
+        "system",
+        "user"
+      ],
+      "known_restrictions": [
+        "Simulated fixture provider; not a live LLM."
+      ]
+    },
+    "generation_options": {
+      "temperature": 0,
+      "top_p": null,
+      "max_output_tokens": 600,
+      "response_format": "json_object",
+      "model": "qwen/qwen3.8-27b",
+      "timeout_seconds": 30,
+      "retries": 0
+    },
+    "required_capabilities": [],
+    "runtime_capabilities_available": [
+      "deterministic_output_validation",
+      "internal_model_checking",
+      "supplied_context_verification"
+    ],
+    "mandatory_constraints": [
+      "raw JSON object",
+      "numeric total_eur",
+      "zero markdown fences",
+      "Validate that the output parses as JSON",
+      "Check that total_eur is a number",
+      "Check that the output does not contain markdown fence characters"
+    ],
+    "execution_bounds": {
+      "max_provider_attempts": 5,
+      "max_candidate_generations": 3,
+      "max_refinement_iterations": 1,
+      "max_subproblems": 2,
+      "max_verification_questions": 2,
+      "max_output_tokens_per_call": 600,
+      "stage_output_limits": {
+        "pir_analysis": 2048,
+        "structured_intermediate": 1536,
+        "verification_answer": 512,
+        "feedback": 768,
+        "final_answer": 600
+      },
+      "max_estimated_input_tokens": 40000,
+      "max_cumulative_tokens": null,
+      "request_timeout_seconds": 30,
+      "deadline_seconds": 120,
+      "min_attempt_spacing_seconds": 0,
+      "disable_parallel_stages": true
+    },
+    "analysis_included_in_budget": true,
+    "observed_analysis": {
+      "attempts": 1,
+      "reported_tokens": 3545
+    },
+    "estimated_future_tokens": [
+      400,
+      1300
+    ],
+    "estimated_model_calls": [
+      2,
+      2
+    ],
+    "estimated_tokens": [
+      3945,
+      4845
+    ],
+    "optimization_report": {
+      "original_proposed_stages": [
+        "direct_generate"
+      ],
+      "compiled_stages": [
+        "select_contrastive_pairs",
+        "construct_prompt",
+        "primary_generate",
+        "validate_final_output"
+      ],
+      "shared_operations": [
+        "contrastive_pairs_inlined_into_prompt_construction"
+      ],
+      "eliminated_redundant_operations": [
+        "separate_contrastive_generation_call"
+      ],
+      "before_estimated_calls": [
+        3,
+        3
+      ],
+      "after_estimated_calls": [
+        2,
+        2
+      ],
+      "before_estimated_tokens": [
+        3695,
+        4245
+      ],
+      "after_estimated_tokens": [
+        3945,
+        4845
+      ],
+      "optimization_rationale": [
+        "Contrastive Prompting constructs boundary pairs deterministically (0 calls) and embeds them in prompt construction."
+      ],
+      "semantic_limitations": [
+        "Milestone 2 produces a deterministic proposed strategy plan only; multi-technique compiled execution remains Milestone 4.",
+        "Individual techniques are implemented in promptcompiler.engine for single-technique execution without public REST execution.",
+        "Future consumption is estimated. Analysis uses reported consumption when available and static estimates otherwise.",
+        "Budget includes PIR analysis."
+      ]
+    },
+    "compilation_warnings": [],
+    "unsupported_operations": [],
+    "infeasibility_reasons": []
+  },
+  "execution": "COMPLETED",
+  "usage": {
+    "reserved_requests": 2,
+    "actual_provider_attempts": 2,
+    "logical_calls": 2,
+    "locally_blocked_operations": 0,
+    "estimated_input_tokens": 2744,
+    "reported_prompt_tokens": 1878,
+    "reported_completion_tokens": 1667,
+    "reported_total_tokens": 3545,
+    "calls_with_usage": 1,
+    "calls_missing_usage": 1,
+    "token_bound_type": "post_call_cumulative_and_estimated_input"
+  },
+  "simulated_waits": [
+    30
+  ],
+  "simulated_output": "{\"vendor_name\":\"Northwind Freight\",\"invoice_number\":\"INV-4092\",\"total_eur\":1280}",
+  "validation": {
+    "overall_passed": true,
+    "deterministic_failures": [],
+    "unverifiable_semantically": [
+      "vendor_name is 'Northwind Freight'",
+      "invoice_number is 'INV-4092'",
+      "total_eur is 1280"
+    ],
+    "checks": [
+      {
+        "check_name": "json_syntax",
+        "status": "passed",
+        "detail": "json_syntax satisfied",
+        "constraint_ref": null
+      },
+      {
+        "check_name": "json_object",
+        "status": "passed",
+        "detail": "json_object satisfied",
+        "constraint_ref": null
+      },
+      {
+        "check_name": "required_fields",
+        "status": "passed",
+        "detail": "required_fields satisfied",
+        "constraint_ref": null
+      },
+      {
+        "check_name": "numeric_type",
+        "status": "passed",
+        "detail": "numeric_type satisfied",
+        "constraint_ref": null
+      },
+      {
+        "check_name": "no_markdown_fences",
+        "status": "passed",
+        "detail": "no_markdown_fences satisfied",
+        "constraint_ref": null
+      },
+      {
+        "check_name": "word_count_bounds",
+        "status": "not_applicable",
+        "detail": "No explicit word count limits specified.",
+        "constraint_ref": null
+      },
+      {
+        "check_name": "structure_counts",
+        "status": "not_applicable",
+        "detail": "No explicit line or bullet count specified.",
+        "constraint_ref": null
+      },
+      {
+        "check_name": "prohibited_literal_content",
+        "status": "not_applicable",
+        "detail": "No literal exclusion clauses matched deterministic pattern.",
+        "constraint_ref": null
+      },
+      {
+        "check_name": "output_structure",
+        "status": "not_applicable",
+        "detail": "No Markdown table structure requested.",
+        "constraint_ref": null
+      },
+      {
+        "check_name": "semantic_requirements",
+        "status": "not_verifiable_deterministically",
+        "detail": "3 semantic/quality requirements cannot be proven solely by deterministic string or syntax validators.",
+        "constraint_ref": null
+      }
+    ]
+  }
+}

@@ -1,0 +1,40 @@
+{
+  "package_version": "1.0",
+  "experiment_id": "m5-recovery-diagnostic-v1",
+  "seed": 42,
+  "cases": [
+    {
+      "case_id": "m5-dev-02",
+      "task_type": "structured_extraction",
+      "original_instruction": "Extract vendor_name, invoice_number, and total_eur as a raw JSON object with numeric total_eur and zero markdown fences from the billing notice: 'Northwind Freight issued invoice INV-4092 for 1280 EUR payable net 30.'",
+      "supplied_context": [
+        "Billing Notice: Northwind Freight issued invoice INV-4092 for 1280 EUR payable net 30."
+      ],
+      "rubric_criteria": [
+        {
+          "criterion_name": "instruction_adherence",
+          "description": "Strict compliance with raw JSON output and exact schema fields.",
+          "anchor_1_poor": "Wrapped in prose/fences or wrong keys/values.",
+          "anchor_3_acceptable": "Correct values with minor formatting violation.",
+          "anchor_5_excellent": "Clean raw JSON with exact schema and numeric value."
+        }
+      ],
+      "candidates": [
+        {
+          "label": "Candidate A",
+          "execution_status": "VALIDATION_FAILED",
+          "output_text": null,
+          "questions": []
+        }
+      ],
+      "review_status": "pending",
+      "preferred_label": null,
+      "scores_by_label": {
+        "Candidate A": {
+          "instruction_adherence": null
+        }
+      },
+      "reviewer_rationale": null
+    }
+  ]
+}

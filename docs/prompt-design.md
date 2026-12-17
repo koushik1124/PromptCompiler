@@ -1,6 +1,8 @@
 # Analyzer prompt design
 
-[analyzer-v1](../src/promptcompiler/prompts/analyzer-v1.txt) is shipped as package data. Change its filename and the analyzer VERSION together when revising instructions. PIR versions track schema changes separately.
+[analyzer-v2](../src/promptcompiler/prompts/analyzer-v2.txt) is the default. It separates exact quotation from obligation strength, demonstrates mandatory paraphrases with a CSV example and asks for a final provenance check within the same call. [analyzer-v1](../src/promptcompiler/prompts/analyzer-v1.txt) remains the historical P4 baseline. PIR versions track schema changes separately.
+
+Use `--prompt-version analyzer-v1` with the M5 runner or PIR diagnostic to replay the original template. Python callers can pass `prompt_version="analyzer-v1"` to `analyze`, `ExecuteRequest` or `M5ExperimentConfig`. The CLI override takes precedence over the M5 config. B0 bypasses analysis. The selected version and SHA-256 of the UTF-8 template text are recorded in analysis metadata, execute responses and B1/P1 run records. The diagnostic also hashes the full system message including the schema.
 
 | Technique | Failure it addresses |
 | --- | --- |

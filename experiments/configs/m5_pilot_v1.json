@@ -1,0 +1,39 @@
+{
+  "config_version": "1.0",
+  "experiment_id": "m5-pilot-v1",
+  "description": "Bounded 3-case, 3-mode sequential live pilot against qwen/qwen3.8-27b with 25-attempt global cap, 10s pacing, zero retries, and 2-rate-limit early stop.",
+  "split": "dev",
+  "case_ids": [
+    "m5-dev-01",
+    "m5-dev-02",
+    "m5-dev-03"
+  ],
+  "modes": [
+    "B0",
+    "B1",
+    "P1"
+  ],
+  "model": "qwen/qwen3.8-27b",
+  "response_format": "json_object",
+  "temperature": 0.0,
+  "sc_temperature": 0.2,
+  "top_p": null,
+  "max_output_tokens": 600,
+  "request_timeout_seconds": 30.0,
+  "retries": 0,
+  "seed": 42,
+  "max_candidate_generations": 3,
+  "max_subproblems": 2,
+  "max_refinement_iterations": 1,
+  "max_verification_questions": 2,
+  "per_run_max_calls_p1": 9,
+  "disable_parallel_stages": true,
+  "global_budget": {
+    "max_attempts": 25,
+    "max_cumulative_tokens": 40000,
+    "max_runtime_seconds": 1200.0,
+    "min_spacing_seconds": 10.0,
+    "max_consecutive_rate_limits": 2,
+    "respect_retry_after_on_wait": true
+  }
+}

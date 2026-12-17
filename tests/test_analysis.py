@@ -63,7 +63,8 @@ async def test_example() -> None:
     assert result.pir == PIR.model_validate_json(result.pir.model_dump_json())
     assert not result.clarification_required and not result.questions
     assert result.execution.usage and result.execution.usage.total_tokens == 30
-    assert result.prompt_version == "analyzer-v1"
+    assert result.prompt_version == result.execution.prompt_version == "analyzer-v2"
+    assert len(result.execution.prompt_sha256) == 64
 
 
 @pytest.mark.parametrize(

@@ -8,6 +8,7 @@ from ..pir import Contract
 from ..providers.base import GenerationOptions
 from ..providers.capabilities import ModelCapabilityProfile
 from ..routing.registry import TechniqueId
+from ..routing.router import AnalysisUsage
 
 COMPILER_VERSION: Literal["prompt-compiler-v1"] = "prompt-compiler-v1"
 
@@ -105,6 +106,8 @@ class CompiledPlan(Contract):
     mandatory_constraints: tuple[str, ...]
     execution_bounds: ExecutionBudget
     analysis_included_in_budget: bool = True
+    observed_analysis: AnalysisUsage | None = None
+    estimated_future_tokens: tuple[int, int] | None = None
     estimated_model_calls: tuple[int, int]
     estimated_tokens: tuple[int, int]
     optimization_report: OptimizationReport

@@ -59,7 +59,9 @@ class ExecutionContext:
         self._total_tokens_sum = 0
         self._calls_with_usage = 0
         self._calls_missing_usage = 0
+        self._locally_blocked = 0
         self._events: list[ExecutionEvent] = []
+        self._last_attempt_started_at: float | None = None
 
     def cancel(self, reason: str = "Cancelled by caller") -> None:
         self._cancelled_reason = reason
@@ -85,6 +87,7 @@ class ExecutionContext:
             reserved_requests=self._reserved_attempts,
             actual_provider_attempts=self._actual_attempts,
             logical_calls=self._logical_calls,
+            locally_blocked_operations=self._locally_blocked,
             estimated_input_tokens=self._estimated_input_tokens,
             reported_prompt_tokens=self._prompt_tokens_sum if has_any_usage else None,
             reported_completion_tokens=(
@@ -164,6 +167,26 @@ class ExecutionContext:
             )
             effective_retries = min(configured_retries, remaining - 1)
             reserved_for_call = 1 + effective_retries
+            if (
+                self.budget.min_attempt_spacing_seconds > 0.0
+                and self._last_attempt_started_at is not None
+            ):
+                elapsed_since_last = time.monotonic() - self._last_attempt_started_at
+                wait_s = self.budget.min_attempt_spacing_seconds - elapsed_since_last
+                if wait_s > 0.0:
+                    if timeout_cap is not None and wait_s >= timeout_cap:
+                        raise ContextExecutionError(
+                            ExecutionStatus.DEADLINE_EXCEEDED,
+                            "Insufficient remaining deadline before next paced request attempt",
+                        )
+                    await asyncio.sleep(wait_s)
+                    if self._cancelled_reason is not None:
+                        raise ContextExecutionError(
+                            ExecutionStatus.CANCELLED, self._cancelled_reason
+                        )
+                    timeout_cap = self._check_deadline_locked()
+
+            self._last_attempt_started_at = time.monotonic()
             self._reserved_attempts += reserved_for_call
             self._logical_calls += 1
             self._estimated_input_tokens += est_input
@@ -216,6 +239,29 @@ class ExecutionContext:
                 )
 
         effective_schema = schema if schema is not None else {}
+        pacing_fn = getattr(active_provider, "await_pacing_slot", None)
+        if callable(pacing_fn):
+            try:
+                await pacing_fn()
+            except ProviderError as exc:
+                async with self._lock:
+                    self._reserved_attempts -= reserved_for_call
+                    self._locally_blocked += 1
+                    self._events.append(
+                        ExecutionEvent(
+                            timestamp_utc=_now_utc(),
+                            event_type="locally_rejected",
+                            stage_id=stage_id,
+                            detail=f"{type(exc).__name__} (category={exc.category})",
+                        )
+                    )
+                raise ContextExecutionError(
+                    ExecutionStatus.BUDGET_EXHAUSTED,
+                    str(exc),
+                ) from exc
+            async with self._lock:
+                timeout_cap = self._check_deadline_locked()
+
         try:
             async with asyncio.timeout(timeout_cap):
                 if accepts_options:
@@ -273,6 +319,22 @@ class ExecutionContext:
                 )
             raise
         except ProviderError as exc:
+            if exc.category == "global_budget_stop":
+                async with self._lock:
+                    self._reserved_attempts -= reserved_for_call
+                    self._locally_blocked += 1
+                    self._events.append(
+                        ExecutionEvent(
+                            timestamp_utc=_now_utc(),
+                            event_type="locally_rejected",
+                            stage_id=stage_id,
+                            detail=f"{type(exc).__name__} (category={exc.category})",
+                        )
+                    )
+                raise ContextExecutionError(
+                    ExecutionStatus.BUDGET_EXHAUSTED,
+                    str(exc),
+                ) from exc
             async with self._lock:
                 actual_used = max(1, min(reserved_for_call, exc.attempts))
                 self._actual_attempts += actual_used
@@ -329,9 +391,10 @@ class ExecutionContext:
                     timestamp_utc=_now_utc(),
                     event_type="response_received",
                     stage_id=stage_id,
-                    detail=f"attempts={actual_used}",
+                    detail=f"attempts={actual_used}, finish_reason={completion.finish_reason}",
                     attempt=actual_used,
                     usage=usage,
                 )
             )
+            self._last_attempt_started_at = time.monotonic()
             return completion, est_input

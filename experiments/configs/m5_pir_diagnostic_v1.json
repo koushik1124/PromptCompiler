@@ -1,0 +1,10 @@
+{
+  "case_id": "m5-dev-02",
+  "model": "qwen/qwen3.8-27b",
+  "temperature": 0.0,
+  "response_format": "json_object",
+  "max_output_tokens": 2048,
+  "retries": 0,
+  "max_provider_attempts": 1,
+  "local_capture": true
+}

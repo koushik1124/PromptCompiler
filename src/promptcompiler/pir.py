@@ -42,6 +42,22 @@ class Gap(StrEnum):
     AUDIENCE = "unspecified_target_audience"
 
 
+class ConsistencyError(ValueError):
+    """A conditional rule failed, distinct from structural field errors."""
+
+    def __init__(self, message: str, *fields: str) -> None:
+        super().__init__(message)
+        self.fields = fields
+
+
+class EvidenceError(ValueError):
+    """Keep the offending quote locations without copying their contents."""
+
+    def __init__(self, message: str, paths: list[tuple[str | int, ...]]) -> None:
+        super().__init__(message)
+        self.paths = paths
+
+
 class Requirement(Contract):
     text: Text
     source: Literal["explicit", "inferred"]
@@ -51,7 +67,9 @@ class Requirement(Contract):
     @model_validator(mode="after")
     def provenance(self) -> Self:
         if (self.source == "inferred") != (self.rationale is not None):
-            raise ValueError("Only inferences require a rationale")
+            raise ConsistencyError(
+                "Only inferences require a rationale", "source", "rationale"
+            )
         return self
 
 
@@ -68,7 +86,9 @@ class Ambiguity(Contract):
     @model_validator(mode="after")
     def clarification(self) -> Self:
         if self.blocking != (self.question is not None):
-            raise ValueError("Supply a question exactly when blocking")
+            raise ConsistencyError(
+                "Supply a question exactly when blocking", "blocking", "question"
+            )
         return self
 
 
@@ -102,24 +122,38 @@ class Extraction(Contract):
         if any(r.source != "explicit" for r in self.explicit_constraints) or any(
             r.source != "inferred" for r in self.inferred_constraints
         ):
-            raise ValueError("Constraint source mismatch")
+            raise ConsistencyError(
+                "Constraint source mismatch",
+                "explicit_constraints",
+                "inferred_constraints",
+            )
         blockers = {a.category for a in self.ambiguities if a.blocking}
         gaps = {a.category for a in self.ambiguities}
         if self.primary_objective is None:
             if Gap.OBJECTIVE not in blockers:
-                raise ValueError("Missing objective must block")
+                raise ConsistencyError(
+                    "Missing objective must block", "primary_objective", "ambiguities"
+                )
         elif Gap.OBJECTIVE in gaps:
-            raise ValueError("Objective already supplied")
+            raise ConsistencyError(
+                "Objective already supplied", "primary_objective", "ambiguities"
+            )
         if self.contradictions:
             if Gap.CONFLICT not in blockers:
-                raise ValueError("Unresolved conflicts must block")
+                raise ConsistencyError(
+                    "Unresolved conflicts must block", "contradictions", "ambiguities"
+                )
         elif Gap.CONFLICT in gaps:
-            raise ValueError("Conflict evidence missing")
+            raise ConsistencyError(
+                "Conflict evidence missing", "contradictions", "ambiguities"
+            )
         for item in self.input_requirements:
             if item.availability == "missing":
                 relevant = blockers if item.strength == "mandatory" else gaps
                 if not relevant.intersection({Gap.CONTEXT, Gap.RESOURCE}):
-                    raise ValueError("Report missing inputs")
+                    raise ConsistencyError(
+                        "Report missing inputs", "input_requirements", "ambiguities"
+                    )
         return self
 
 
@@ -129,16 +163,31 @@ class PIR(Extraction):
 
     @model_validator(mode="after")
     def evidence(self) -> Self:
-        quotes = list(self.available_context)
+        quotes: dict[tuple[str | int, ...], str] = {
+            ("available_context", i): quote
+            for i, quote in enumerate(self.available_context)
+        }
         for field in type(self).model_fields:
             value = getattr(self, field)
-            for entry in value if isinstance(value, tuple) else (value,):
+            for i, entry in enumerate(value if isinstance(value, tuple) else (value,)):
                 if isinstance(entry, Requirement) and entry.source == "explicit":
-                    quotes.append(entry.text)
-        for conflict in self.contradictions:
+                    path = (
+                        (field, i, "text")
+                        if isinstance(value, tuple)
+                        else (field, "text")
+                    )
+                    quotes[path] = entry.text
+        for i, conflict in enumerate(self.contradictions):
             if conflict.first == conflict.second:
-                raise ValueError("Expected distinct conflicting excerpts")
-            quotes.extend((conflict.first, conflict.second))
-        if any(q not in self.original_instruction for q in quotes):
-            raise ValueError("Unsupported explicit claim")
+                raise EvidenceError(
+                    "Expected distinct conflicting excerpts",
+                    [("contradictions", i, "first"), ("contradictions", i, "second")],
+                )
+            quotes["contradictions", i, "first"] = conflict.first
+            quotes["contradictions", i, "second"] = conflict.second
+        unsupported = [
+            path for path, q in quotes.items() if q not in self.original_instruction
+        ]
+        if unsupported:
+            raise EvidenceError("Unsupported explicit claim", unsupported)
         return self

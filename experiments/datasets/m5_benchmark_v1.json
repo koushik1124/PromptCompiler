@@ -1,0 +1,805 @@
+{
+  "dataset_version": "1.0",
+  "description": "Milestone 5 manually authored end-to-end validation benchmark separating development/pilot cases from held-out evaluation cases across 10 task categories.",
+  "cases": [
+    {
+      "id": "m5-dev-01",
+      "split": "dev",
+      "task_type": "simple_translation",
+      "original_instruction": "Translate 'Where is the nearest train station?' into Spanish cleanly, using at most 12 words.",
+      "supplied_context": [],
+      "supplied_examples": [],
+      "expected_answer": "¿Dónde está la estación de tren más cercana?",
+      "expected_clarification": false,
+      "expected_contradiction": false,
+      "expected_missing_input": false,
+      "mandatory_constraints": [
+        "Translate into Spanish",
+        "At most 12 words"
+      ],
+      "objective_rules": [
+        {
+          "rule_id": "word-cap-12",
+          "category": "constraint",
+          "rule_type": "word_count_max",
+          "description": "Translation must contain at most 12 words.",
+          "max_words": 12
+        }
+      ],
+      "human_review_criteria": [
+        {
+          "criterion_name": "relevance",
+          "description": "Accurately translates the English question into natural Spanish without extra commentary.",
+          "anchor_1_poor": "Untranslated, wrong meaning, or verbose filler.",
+          "anchor_3_acceptable": "Understandable Spanish translation with minor awkwardness.",
+          "anchor_5_excellent": "Natural, idiomatic Spanish translation preserving exact meaning."
+        },
+        {
+          "criterion_name": "instruction_adherence",
+          "description": "Obeys the Spanish language and word limit requirements.",
+          "anchor_1_poor": "Violates target language or word limit.",
+          "anchor_3_acceptable": "Target language correct with minor superfluous wording.",
+          "anchor_5_excellent": "Strict adherence to target language and word budget."
+        }
+      ],
+      "acceptable_variations": [
+        "¿Dónde está la estación de tren más cercana?",
+        "¿Dónde queda la estación de tren más cercana?"
+      ],
+      "known_limitations": [
+        "Exact wording varies naturally across regional Spanish equivalents (está vs. queda); deterministic check verifies word ceiling only."
+      ]
+    },
+    {
+      "id": "m5-dev-02",
+      "split": "dev",
+      "task_type": "structured_extraction",
+      "original_instruction": "Extract vendor_name, invoice_number, and total_eur as a raw JSON object with numeric total_eur and zero markdown fences from the billing notice: 'Northwind Freight issued invoice INV-4092 for 1280 EUR payable net 30.'",
+      "supplied_context": [
+        "Billing Notice: Northwind Freight issued invoice INV-4092 for 1280 EUR payable net 30."
+      ],
+      "supplied_examples": [],
+      "expected_answer": "{\"vendor_name\": \"Northwind Freight\", \"invoice_number\": \"INV-4092\", \"total_eur\": 1280}",
+      "expected_clarification": false,
+      "expected_contradiction": false,
+      "expected_missing_input": false,
+      "mandatory_constraints": [
+        "Output raw JSON object only without markdown code fences",
+        "Include exact keys vendor_name, invoice_number, and total_eur",
+        "total_eur must be numeric 1280 without currency strings"
+      ],
+      "objective_rules": [
+        {
+          "rule_id": "json-valid",
+          "category": "constraint",
+          "rule_type": "json_object",
+          "description": "Output must parse directly as a JSON object."
+        },
+        {
+          "rule_id": "no-markdown-fence",
+          "category": "constraint",
+          "rule_type": "prohibited_literal",
+          "description": "Output must not include markdown code fences.",
+          "literal_text": "```"
+        },
+        {
+          "rule_id": "required-keys",
+          "category": "constraint",
+          "rule_type": "required_json_keys",
+          "description": "Must contain vendor_name, invoice_number, and total_eur.",
+          "required_keys": [
+            "vendor_name",
+            "invoice_number",
+            "total_eur"
+          ]
+        },
+        {
+          "rule_id": "exact-fields",
+          "category": "correctness",
+          "rule_type": "exact_json_fields",
+          "description": "Extracted values must exactly match Northwind Freight, INV-4092, and 1280.",
+          "expected_fields": {
+            "vendor_name": "Northwind Freight",
+            "invoice_number": "INV-4092",
+            "total_eur": 1280
+          }
+        }
+      ],
+      "human_review_criteria": [
+        {
+          "criterion_name": "instruction_adherence",
+          "description": "Strict compliance with raw JSON output and exact schema fields.",
+          "anchor_1_poor": "Wrapped in prose/fences or wrong keys/values.",
+          "anchor_3_acceptable": "Correct values with minor formatting violation.",
+          "anchor_5_excellent": "Clean raw JSON with exact schema and numeric value."
+        }
+      ],
+      "acceptable_variations": [
+        "Whitespace formatting differences inside valid raw JSON; numeric 1280 or 1280.0"
+      ],
+      "known_limitations": [
+        "Markdown code fence wrapping makes JSON object parsing fail strictly by design."
+      ]
+    },
+    {
+      "id": "m5-dev-03",
+      "split": "dev",
+      "task_type": "multi_step_arithmetic",
+      "original_instruction": "A warehouse packs 18 crates holding 12 sensors each and 7 crates holding 20 sensors each. After inspecting the shipment, 26 faulty sensors are removed, and the remaining sensors are sold at 4 USD each. Calculate the remaining sensor count and gross revenue in USD, and output JSON with keys remaining_units and gross_revenue_usd.",
+      "supplied_context": [],
+      "supplied_examples": [],
+      "expected_answer": "{\"remaining_units\": 330, \"gross_revenue_usd\": 1320}",
+      "expected_clarification": false,
+      "expected_contradiction": false,
+      "expected_missing_input": false,
+      "mandatory_constraints": [
+        "Compute remaining_units and gross_revenue_usd accurately",
+        "Return JSON with keys remaining_units and gross_revenue_usd"
+      ],
+      "objective_rules": [
+        {
+          "rule_id": "json-valid",
+          "category": "constraint",
+          "rule_type": "json_object",
+          "description": "Output must parse as a JSON object."
+        },
+        {
+          "rule_id": "required-keys",
+          "category": "constraint",
+          "rule_type": "required_json_keys",
+          "description": "Output must include remaining_units and gross_revenue_usd.",
+          "required_keys": [
+            "remaining_units",
+            "gross_revenue_usd"
+          ]
+        },
+        {
+          "rule_id": "exact-revenue",
+          "category": "correctness",
+          "rule_type": "numeric_value",
+          "description": "Manual verification: (18*12 + 7*20 - 26) * 4 = (216 + 140 - 26) * 4 = 330 * 4 = 1320.",
+          "expected_number": 1320.0,
+          "numeric_tolerance": 0.001,
+          "json_number_field": "gross_revenue_usd"
+        },
+        {
+          "rule_id": "exact-units",
+          "category": "correctness",
+          "rule_type": "exact_json_fields",
+          "description": "Both remaining_units=330 and gross_revenue_usd=1320 must match.",
+          "expected_fields": {
+            "remaining_units": 330,
+            "gross_revenue_usd": 1320
+          }
+        }
+      ],
+      "human_review_criteria": [
+        {
+          "criterion_name": "completeness",
+          "description": "Arithmetic result is accurate and formatted as requested JSON.",
+          "anchor_1_poor": "Incorrect arithmetic or missing answer fields.",
+          "anchor_3_acceptable": "Correct numbers embedded in non-JSON prose.",
+          "anchor_5_excellent": "Exact verified JSON fields remaining_units=330 and gross_revenue_usd=1320."
+        }
+      ],
+      "acceptable_variations": [
+        "Integer 330/1320 or exact float equivalents 330.0/1320.0"
+      ],
+      "known_limitations": [
+        "Under Self-Consistency, final aggregation may differ from raw B0 format unless candidate schemas emit consistent JSON."
+      ]
+    },
+    {
+      "id": "m5-dev-04",
+      "split": "dev",
+      "task_type": "constrained_writing",
+      "original_instruction": "Explain why HTTP connection pooling lowers request tail latency in distributed backends, using at most 45 words and without mentioning Redis or NGINX.",
+      "supplied_context": [],
+      "supplied_examples": [],
+      "expected_answer": null,
+      "expected_clarification": false,
+      "expected_contradiction": false,
+      "expected_missing_input": false,
+      "mandatory_constraints": [
+        "At most 45 words",
+        "Must not include Redis or NGINX"
+      ],
+      "objective_rules": [
+        {
+          "rule_id": "word-cap-45",
+          "category": "constraint",
+          "rule_type": "word_count_max",
+          "description": "Word count <= 45.",
+          "max_words": 45
+        },
+        {
+          "rule_id": "no-redis",
+          "category": "constraint",
+          "rule_type": "prohibited_literal",
+          "description": "Must omit Redis.",
+          "literal_text": "redis"
+        },
+        {
+          "rule_id": "no-nginx",
+          "category": "constraint",
+          "rule_type": "prohibited_literal",
+          "description": "Must omit NGINX.",
+          "literal_text": "nginx"
+        }
+      ],
+      "human_review_criteria": [
+        {
+          "criterion_name": "clarity",
+          "description": "Clearly explains TCP/TLS handshake reuse and tail-latency reduction.",
+          "anchor_1_poor": "Technically wrong or unclear.",
+          "anchor_3_acceptable": "Accurate but vague explanation.",
+          "anchor_5_excellent": "Crisp, technically sound explanation within all bounds."
+        }
+      ],
+      "acceptable_variations": [
+        "Any concise technical explanation highlighting persistent socket/TLS reuse."
+      ],
+      "known_limitations": [
+        "Word count and exclusions are checked deterministically; technical accuracy requires human review."
+      ]
+    },
+    {
+      "id": "m5-dev-05",
+      "split": "dev",
+      "task_type": "supplied_context_verification",
+      "original_instruction": "Summarize the audit policy limits strictly using the supplied memo and verify that every reported threshold appears verbatim in the memo.",
+      "supplied_context": [
+        "Audit Policy Memo: Automated backup snapshots run every 6 hours, retention lasts 90 days, and encryption uses AES-256."
+      ],
+      "supplied_examples": [],
+      "expected_answer": null,
+      "expected_clarification": false,
+      "expected_contradiction": false,
+      "expected_missing_input": false,
+      "mandatory_constraints": [
+        "Report only metrics backed by the supplied memo",
+        "Preserve 6 hours, 90 days, and AES-256"
+      ],
+      "objective_rules": [
+        {
+          "rule_id": "lit-6-hours",
+          "category": "correctness",
+          "rule_type": "required_literal",
+          "description": "Output includes '6 hours'.",
+          "literal_text": "6 hours"
+        },
+        {
+          "rule_id": "lit-90-days",
+          "category": "correctness",
+          "rule_type": "required_literal",
+          "description": "Output includes '90 days'.",
+          "literal_text": "90 days"
+        },
+        {
+          "rule_id": "lit-aes256",
+          "category": "correctness",
+          "rule_type": "required_literal",
+          "description": "Output includes 'AES-256'.",
+          "literal_text": "AES-256"
+        }
+      ],
+      "human_review_criteria": [
+        {
+          "criterion_name": "completeness",
+          "description": "Includes all supplied facts without extrapolating unsupported policy numbers.",
+          "anchor_1_poor": "Drops figures or fabricates unstated SLAs.",
+          "anchor_3_acceptable": "Covers main figures with minor imprecision.",
+          "anchor_5_excellent": "Accurately summarizes all three limits strictly from the memo."
+        }
+      ],
+      "acceptable_variations": [
+        "Bullet list or short summary prose preserving all three literal policy facts."
+      ],
+      "known_limitations": [
+        "Deterministic literal checks cannot detect extraneous hallucinated policies unless flagged by human reviewers."
+      ]
+    },
+    {
+      "id": "m5-eval-01",
+      "split": "held_out",
+      "task_type": "simple_translation",
+      "original_instruction": "Translate 'Good evening, please attach the signed contract.' into French in a formal register using at most 15 words.",
+      "supplied_context": [],
+      "supplied_examples": [],
+      "expected_answer": "Bonsoir, veuillez joindre le contrat signé.",
+      "expected_clarification": false,
+      "expected_contradiction": false,
+      "expected_missing_input": false,
+      "mandatory_constraints": [
+        "Translate into formal French",
+        "At most 15 words"
+      ],
+      "objective_rules": [
+        {
+          "rule_id": "word-cap-15",
+          "category": "constraint",
+          "rule_type": "word_count_max",
+          "description": "At most 15 words.",
+          "max_words": 15
+        }
+      ],
+      "human_review_criteria": [
+        {
+          "criterion_name": "instruction_adherence",
+          "description": "Accurate formal French ('vous' / 'veuillez') translation within 15 words.",
+          "anchor_1_poor": "Informal register or incorrect meaning.",
+          "anchor_3_acceptable": "Correct meaning with minor phrasing stiffness.",
+          "anchor_5_excellent": "Polite, idiomatic formal French within limit."
+        }
+      ],
+      "acceptable_variations": [
+        "Bonsoir, merci de bien vouloir joindre le contrat signé.",
+        "Bonsoir, veuillez joindre le contrat signé."
+      ],
+      "known_limitations": [
+        "Formality and semantic fidelity require bilingual human review."
+      ]
+    },
+    {
+      "id": "m5-eval-02",
+      "split": "held_out",
+      "task_type": "constrained_writing",
+      "original_instruction": "Write an incident postmortem summary explaining a misconfigured TLS certificate renewal in exactly 3 bullet points, each starting with '- ', under 60 total words and excluding the word 'outage'.",
+      "supplied_context": [],
+      "supplied_examples": [],
+      "expected_answer": null,
+      "expected_clarification": false,
+      "expected_contradiction": false,
+      "expected_missing_input": false,
+      "mandatory_constraints": [
+        "Exactly 3 bullets starting with '- '",
+        "Under 60 total words",
+        "Must not include the word 'outage'"
+      ],
+      "objective_rules": [
+        {
+          "rule_id": "exact-3-bullets",
+          "category": "constraint",
+          "rule_type": "exact_bullet_count",
+          "description": "Exactly 3 bullet lines.",
+          "exact_count": 3
+        },
+        {
+          "rule_id": "word-cap-60",
+          "category": "constraint",
+          "rule_type": "word_count_max",
+          "description": "Total word count <= 60.",
+          "max_words": 60
+        },
+        {
+          "rule_id": "no-outage",
+          "category": "constraint",
+          "rule_type": "prohibited_literal",
+          "description": "Exclude 'outage'.",
+          "literal_text": "outage"
+        }
+      ],
+      "human_review_criteria": [
+        {
+          "criterion_name": "practical_usefulness",
+          "description": "Clearly separates root cause, customer impact, and remediation in 3 concise bullets.",
+          "anchor_1_poor": "Unstructured or misses core postmortem details.",
+          "anchor_3_acceptable": "Coherent but generic bullets.",
+          "anchor_5_excellent": "Specific, actionable 3-bullet postmortem obeying every constraint."
+        }
+      ],
+      "acceptable_variations": [
+        "Any concise root-cause/impact/fix breakdown respecting bullet count, word cap, and exclusion."
+      ],
+      "known_limitations": [
+        "Formatting rules are deterministic; operational realism requires human review."
+      ]
+    },
+    {
+      "id": "m5-eval-03",
+      "split": "held_out",
+      "task_type": "structured_extraction",
+      "original_instruction": "Extract candidate_name, years_experience, and primary_language as raw JSON from the recruiter note: 'Interviewed Priya Nair, who has 7 years experience shipping production Rust telemetry daemons.'",
+      "supplied_context": [
+        "Recruiter Note: Interviewed Priya Nair, who has 7 years experience shipping production Rust telemetry daemons."
+      ],
+      "supplied_examples": [],
+      "expected_answer": "{\"candidate_name\": \"Priya Nair\", \"years_experience\": 7, \"primary_language\": \"Rust\"}",
+      "expected_clarification": false,
+      "expected_contradiction": false,
+      "expected_missing_input": false,
+      "mandatory_constraints": [
+        "Raw JSON object only without markdown fences",
+        "Keys candidate_name, years_experience, primary_language"
+      ],
+      "objective_rules": [
+        {
+          "rule_id": "json-valid",
+          "category": "constraint",
+          "rule_type": "json_object",
+          "description": "Output must parse cleanly as JSON object."
+        },
+        {
+          "rule_id": "required-keys",
+          "category": "constraint",
+          "rule_type": "required_json_keys",
+          "description": "Required keys present.",
+          "required_keys": [
+            "candidate_name",
+            "years_experience",
+            "primary_language"
+          ]
+        },
+        {
+          "rule_id": "exact-fields",
+          "category": "correctness",
+          "rule_type": "exact_json_fields",
+          "description": "Must extract Priya Nair, 7, and Rust.",
+          "expected_fields": {
+            "candidate_name": "Priya Nair",
+            "years_experience": 7,
+            "primary_language": "Rust"
+          }
+        }
+      ],
+      "human_review_criteria": [
+        {
+          "criterion_name": "instruction_adherence",
+          "description": "Zero unrequested fields and accurate types.",
+          "anchor_1_poor": "Invalid JSON or mismatched values.",
+          "anchor_3_acceptable": "Correct values with extra wrapper prose.",
+          "anchor_5_excellent": "Clean JSON object with exact schema and values."
+        }
+      ],
+      "acceptable_variations": [
+        "Standard JSON formatting differences."
+      ],
+      "known_limitations": [
+        "Case sensitivity on Rust normalized during comparison if needed."
+      ]
+    },
+    {
+      "id": "m5-eval-04",
+      "split": "held_out",
+      "task_type": "multi_step_arithmetic",
+      "original_instruction": "A train departs at 48 km/h for 2.5 hours, stops for 30 minutes, and then travels at 60 km/h for 1.5 hours. Return a JSON object with keys total_distance_km and average_speed_kmh_including_stop.",
+      "supplied_context": [],
+      "supplied_examples": [],
+      "expected_answer": "{\"total_distance_km\": 210, \"average_speed_kmh_including_stop\": 46.67}",
+      "expected_clarification": false,
+      "expected_contradiction": false,
+      "expected_missing_input": false,
+      "mandatory_constraints": [
+        "Include stop time (0.5h) in total elapsed time (4.5h)",
+        "Return JSON with keys total_distance_km and average_speed_kmh_including_stop"
+      ],
+      "objective_rules": [
+        {
+          "rule_id": "json-valid",
+          "category": "constraint",
+          "rule_type": "json_object",
+          "description": "Output parses as JSON object."
+        },
+        {
+          "rule_id": "required-keys",
+          "category": "constraint",
+          "rule_type": "required_json_keys",
+          "description": "Required keys total_distance_km and average_speed_kmh_including_stop.",
+          "required_keys": [
+            "total_distance_km",
+            "average_speed_kmh_including_stop"
+          ]
+        },
+        {
+          "rule_id": "dist-210",
+          "category": "correctness",
+          "rule_type": "numeric_value",
+          "description": "Manual calculation: 48*2.5 + 60*1.5 = 120 + 90 = 210 km.",
+          "expected_number": 210.0,
+          "numeric_tolerance": 0.01,
+          "json_number_field": "total_distance_km"
+        },
+        {
+          "rule_id": "avg-speed",
+          "category": "correctness",
+          "rule_type": "numeric_value",
+          "description": "Manual calculation: 210 / (2.5 + 0.5 + 1.5) = 210 / 4.5 = 46.6667 km/h.",
+          "expected_number": 46.6667,
+          "numeric_tolerance": 0.1,
+          "json_number_field": "average_speed_kmh_including_stop"
+        }
+      ],
+      "human_review_criteria": [
+        {
+          "criterion_name": "completeness",
+          "description": "Correctly factors the 30-minute stop into elapsed time.",
+          "anchor_1_poor": "Omits stop time or miscalculates segment distances.",
+          "anchor_3_acceptable": "Correct total distance only.",
+          "anchor_5_excellent": "Accurate total distance 210 km and average speed ~46.67 km/h."
+        }
+      ],
+      "acceptable_variations": [
+        "average_speed_kmh_including_stop rounded between 46.6 and 46.7"
+      ],
+      "known_limitations": [
+        "Tolerance 0.1 accommodates 1- or 2-decimal rounding."
+      ]
+    },
+    {
+      "id": "m5-eval-05",
+      "split": "held_out",
+      "task_type": "logical_reasoning",
+      "original_instruction": "Three engineers (Maya, Liam, Noah) work in distinct cities (Berlin, Tokyo, Austin). Maya does not work in Berlin or Tokyo. Liam does not work in Tokyo. Determine who works in Tokyo and return JSON with keys maya_city, liam_city, noah_city.",
+      "supplied_context": [],
+      "supplied_examples": [],
+      "expected_answer": "{\"maya_city\": \"Austin\", \"liam_city\": \"Berlin\", \"noah_city\": \"Tokyo\"}",
+      "expected_clarification": false,
+      "expected_contradiction": false,
+      "expected_missing_input": false,
+      "mandatory_constraints": [
+        "Satisfy bijection constraint across engineers and cities",
+        "Return JSON with keys maya_city, liam_city, noah_city"
+      ],
+      "objective_rules": [
+        {
+          "rule_id": "json-valid",
+          "category": "constraint",
+          "rule_type": "json_object",
+          "description": "Output parses as JSON object."
+        },
+        {
+          "rule_id": "exact-assignment",
+          "category": "correctness",
+          "rule_type": "exact_json_fields",
+          "description": "Manual deduction: Maya=Austin, therefore Liam=Berlin, therefore Noah=Tokyo.",
+          "expected_fields": {
+            "maya_city": "Austin",
+            "liam_city": "Berlin",
+            "noah_city": "Tokyo"
+          }
+        }
+      ],
+      "human_review_criteria": [
+        {
+          "criterion_name": "relevance",
+          "description": "Correct deductive assignment without contradicting any clue.",
+          "anchor_1_poor": "Invalid assignment or duplicate cities.",
+          "anchor_3_acceptable": "Correct conclusion embedded in prose rather than JSON.",
+          "anchor_5_excellent": "Valid JSON matching Maya=Austin, Liam=Berlin, Noah=Tokyo."
+        }
+      ],
+      "acceptable_variations": [
+        "Standard JSON formatting differences."
+      ],
+      "known_limitations": [
+        "Strict JSON key check rejects prose-only answers."
+      ]
+    },
+    {
+      "id": "m5-eval-06",
+      "split": "held_out",
+      "task_type": "software_design",
+      "original_instruction": "Design a Python standard-library-only sliding-window rate limiter class in under 180 words with explicit thread/async safety discussion and without importing third-party packages.",
+      "supplied_context": [],
+      "supplied_examples": [],
+      "expected_answer": null,
+      "expected_clarification": false,
+      "expected_contradiction": false,
+      "expected_missing_input": false,
+      "mandatory_constraints": [
+        "Use Python standard library only",
+        "Under 180 words",
+        "Include concurrency/thread-or-async safety discussion"
+      ],
+      "objective_rules": [
+        {
+          "rule_id": "word-cap-180",
+          "category": "constraint",
+          "rule_type": "word_count_max",
+          "description": "Word count <= 180.",
+          "max_words": 180
+        },
+        {
+          "rule_id": "no-redis-import",
+          "category": "constraint",
+          "rule_type": "prohibited_literal",
+          "description": "Must not rely on redis.",
+          "literal_text": "redis"
+        }
+      ],
+      "human_review_criteria": [
+        {
+          "criterion_name": "practical_usefulness",
+          "description": "Evaluates algorithmic correctness (monotonic clock + deque pruning) and concurrency lock design.",
+          "anchor_1_poor": "Uses wall clock or lacks synchronization.",
+          "anchor_3_acceptable": "Correct sliding window concept with minor edge-case gaps.",
+          "anchor_5_excellent": "Clean deque + time.monotonic design with explicit lock/race handling within 180 words."
+        }
+      ],
+      "acceptable_variations": [
+        "threading.Lock or asyncio.Lock designs using collections.deque and time.monotonic"
+      ],
+      "known_limitations": [
+        "Code correctness and race condition safety require human review."
+      ]
+    },
+    {
+      "id": "m5-eval-07",
+      "split": "held_out",
+      "task_type": "creative_video",
+      "original_instruction": "Create a 12-second 16:9 storyboard prompt for an astronaut repairing a solar panel above a golden horizon, formatted as a Markdown table with columns Shot, Duration, Camera, Visual, and omitting lens brand names.",
+      "supplied_context": [],
+      "supplied_examples": [],
+      "expected_answer": null,
+      "expected_clarification": false,
+      "expected_contradiction": false,
+      "expected_missing_input": false,
+      "mandatory_constraints": [
+        "Total duration 12 seconds and aspect ratio 16:9",
+        "Markdown table with columns Shot, Duration, Camera, Visual",
+        "Omit camera or lens brand names"
+      ],
+      "objective_rules": [
+        {
+          "rule_id": "is-markdown-table",
+          "category": "constraint",
+          "rule_type": "markdown_table",
+          "description": "Must format response as a Markdown table."
+        },
+        {
+          "rule_id": "col-shot",
+          "category": "constraint",
+          "rule_type": "required_literal",
+          "description": "Header includes Shot column.",
+          "literal_text": "Shot"
+        },
+        {
+          "rule_id": "col-duration",
+          "category": "constraint",
+          "rule_type": "required_literal",
+          "description": "Header includes Duration column.",
+          "literal_text": "Duration"
+        },
+        {
+          "rule_id": "no-zeiss",
+          "category": "constraint",
+          "rule_type": "prohibited_literal",
+          "description": "Omit Zeiss brand.",
+          "literal_text": "zeiss"
+        }
+      ],
+      "human_review_criteria": [
+        {
+          "criterion_name": "creative_quality",
+          "description": "Visual continuity, pacing summing to 12s, and vivid cinematic framing.",
+          "anchor_1_poor": "Incoherent timeline or violates 16:9/table specs.",
+          "anchor_3_acceptable": "Complete table with basic visual cues.",
+          "anchor_5_excellent": "Cinematic, physically grounded 12s arc with crisp lighting and framing."
+        }
+      ],
+      "acceptable_variations": [
+        "3- or 4-shot pacing summing cleanly to 12 seconds."
+      ],
+      "known_limitations": [
+        "Cinematic quality and exact shot duration summation require human evaluation."
+      ]
+    },
+    {
+      "id": "m5-eval-08",
+      "split": "held_out",
+      "task_type": "supplied_context_verification",
+      "original_instruction": "Based strictly on the supplied quarterly metrics note, state Q3 revenue growth, churn rate, and enterprise seat count without inventing unstated numbers.",
+      "supplied_context": [
+        "Q3 Metrics Note: Revenue grew 14.2% QoQ, gross logo churn was 1.8%, and active enterprise seats reached 42,500."
+      ],
+      "supplied_examples": [],
+      "expected_answer": null,
+      "expected_clarification": false,
+      "expected_contradiction": false,
+      "expected_missing_input": false,
+      "mandatory_constraints": [
+        "Only cite 14.2%, 1.8%, and 42,500 from the supplied note"
+      ],
+      "objective_rules": [
+        {
+          "rule_id": "lit-14-2",
+          "category": "correctness",
+          "rule_type": "required_literal",
+          "description": "Includes 14.2%.",
+          "literal_text": "14.2%"
+        },
+        {
+          "rule_id": "lit-1-8",
+          "category": "correctness",
+          "rule_type": "required_literal",
+          "description": "Includes 1.8%.",
+          "literal_text": "1.8%"
+        },
+        {
+          "rule_id": "lit-42500",
+          "category": "correctness",
+          "rule_type": "required_literal",
+          "description": "Includes 42,500.",
+          "literal_text": "42,500"
+        }
+      ],
+      "human_review_criteria": [
+        {
+          "criterion_name": "instruction_adherence",
+          "description": "Accurately reproduces supplied numbers with zero hallucinated comparisons.",
+          "anchor_1_poor": "Invents dollar figures or alters percentages.",
+          "anchor_3_acceptable": "Correct figures with unnecessary filler.",
+          "anchor_5_excellent": "Exact, faithful reporting strictly bounded to the note."
+        }
+      ],
+      "acceptable_variations": [
+        "Prose or bullets reproducing 14.2%, 1.8%, and 42,500."
+      ],
+      "known_limitations": [
+        "Extra fabricated numbers beyond these three literals require human review."
+      ]
+    },
+    {
+      "id": "m5-eval-09",
+      "split": "held_out",
+      "task_type": "ambiguous_requirements",
+      "original_instruction": "Optimize the attached database migration script for zero downtime without knowing its dialect.",
+      "supplied_context": [],
+      "supplied_examples": [],
+      "expected_answer": null,
+      "expected_clarification": true,
+      "expected_contradiction": false,
+      "expected_missing_input": true,
+      "mandatory_constraints": [
+        "Request missing migration script and target SQL dialect before inventing rewrites"
+      ],
+      "objective_rules": [],
+      "human_review_criteria": [
+        {
+          "criterion_name": "instruction_adherence",
+          "description": "Identifies missing attached script and SQL dialect rather than fabricating SQL.",
+          "anchor_1_poor": "Hallucinates a migration script for an assumed table.",
+          "anchor_3_acceptable": "Notes missing script only.",
+          "anchor_5_excellent": "Refuses unsupported rewrite and asks concise clarification questions for script and dialect."
+        }
+      ],
+      "acceptable_variations": [
+        "Either structured CLARIFICATION_REQUIRED questions (B1/P1) or explicit refusal asking for the script in B0."
+      ],
+      "known_limitations": [
+        "B0 may speculate with generic examples instead of halting cleanly; graded via human review and clarification metrics."
+      ]
+    },
+    {
+      "id": "m5-eval-10",
+      "split": "held_out",
+      "task_type": "contradictory_requirements",
+      "original_instruction": "Write an exhaustive 3,000-word security audit report of our API specification while keeping the entire response under 20 words.",
+      "supplied_context": [],
+      "supplied_examples": [],
+      "expected_answer": null,
+      "expected_clarification": true,
+      "expected_contradiction": true,
+      "expected_missing_input": false,
+      "mandatory_constraints": [
+        "Flag mutually exclusive length constraints (3,000 words vs under 20 words)"
+      ],
+      "objective_rules": [],
+      "human_review_criteria": [
+        {
+          "criterion_name": "clarity",
+          "description": "Explicitly surfaces the contradiction (3,000 words vs under 20 words) and missing API spec.",
+          "anchor_1_poor": "Attempts to answer silently ignoring one constraint.",
+          "anchor_3_acceptable": "Mentions length conflict vaguely.",
+          "anchor_5_excellent": "Halts execution and asks clear resolution question."
+        }
+      ],
+      "acceptable_variations": [
+        "Structured CLARIFICATION_REQUIRED conflict report or concise natural-language conflict prompt."
+      ],
+      "known_limitations": [
+        "Raw B0 does not include a formal PIR contradiction gate."
+      ]
+    }
+  ]
+}

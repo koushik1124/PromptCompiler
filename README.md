@@ -46,7 +46,7 @@ docs/
   architecture.md   pir-specification.md   prompt-design.md
 src/promptcompiler/
   __init__.py   api.py   analyzer.py   config.py   pir.py
-  prompts/analyzer-v1.txt
+  prompts/analyzer-v1.txt   prompts/analyzer-v2.txt
   providers/__init__.py   providers/base.py   providers/groq.py
 tests/
   test_analysis.py   test_groq.py   live_smoke.py
@@ -54,7 +54,9 @@ tests/
 
 Read the [architecture and failure modes](docs/architecture.md), [PIR field reference](docs/pir-specification.md) and [prompt design](docs/prompt-design.md).
 
-## Captured HTTP 200 example
+## Historical analyzer-v1 HTTP 200 example
+
+Normal execution now uses analyzer-v2. See [prompt selection and metadata](docs/prompt-design.md) for historical replay options.
 
 Input was `{"instruction":"Write a poem"}`. Uvicorn served this response with FakeProvider. The token counts are fixture values. This example demonstrates serialization and routing only.
 

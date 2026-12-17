@@ -48,7 +48,14 @@ class ExcludedTechnique(Contract):
     reasons: tuple[str, ...]
 
 
+class AnalysisUsage(Contract):
+    attempts: int
+    reported_tokens: int | None
+
+
 class StrategyPlan(Contract):
+    observed_analysis: AnalysisUsage | None = None
+    estimated_future_tokens: tuple[int, int] | None = None
     schema_version: Literal["1.0"] = "1.0"
     router_version: Literal["strategy-router-v1"] = ROUTER_VERSION
     pir_reference: dict[str, str]
@@ -82,8 +89,15 @@ def _pir_reference(pir: PIR) -> dict[str, str]:
     }
 
 
-def _budget_baseline(config: RoutingConfig) -> tuple[int, int, int]:
+def analysis_baseline(
+    config: RoutingConfig, observed: AnalysisUsage | None
+) -> tuple[int, int, int]:
     if config.include_analysis_in_budget:
+        if observed is not None:
+            tokens = observed.reported_tokens
+            if tokens is not None:
+                return observed.attempts, tokens, tokens
+            return observed.attempts, ANALYSIS_TOKEN_MIN, ANALYSIS_TOKEN_MAX
         return ANALYSIS_CALL_COUNT, ANALYSIS_TOKEN_MIN, ANALYSIS_TOKEN_MAX
     return 0, 0, 0
 
@@ -325,9 +339,13 @@ def _build_stages(
 
 
 def _totals_for_stages(
-    stages: tuple[ProposedStage, ...], config: RoutingConfig
+    stages: tuple[ProposedStage, ...],
+    config: RoutingConfig,
+    observed_analysis: AnalysisUsage | None = None,
 ) -> tuple[tuple[int, int], tuple[int, int], bool]:
-    base_calls, base_tok_min, base_tok_max = _budget_baseline(config)
+    base_calls, base_tok_min, base_tok_max = analysis_baseline(
+        config, observed_analysis
+    )
     min_calls = base_calls + sum(s.estimated_calls_min for s in stages)
     max_calls = base_calls + sum(s.estimated_calls_max for s in stages)
     min_tokens = base_tok_min + sum(s.estimated_tokens_min for s in stages)
@@ -344,9 +362,9 @@ def _default_limitations(config: RoutingConfig) -> tuple[str, ...]:
     return (
         "Milestone 2 produces a deterministic proposed strategy plan only; multi-technique compiled execution remains Milestone 4.",
         "Individual techniques are implemented in promptcompiler.engine for single-technique execution without public REST execution.",
-        "Call and token ranges are static planning estimates aligned with Milestone 3 stage counts rather than runtime provider guarantees.",
+        "Future consumption is estimated. Analysis uses reported consumption when available and static estimates otherwise.",
         (
-            "Budget includes 1 Milestone-1 PIR analysis call."
+            "Budget includes PIR analysis."
             if config.include_analysis_in_budget
             else "Budget covers post-analysis execution stages only (analysis call excluded)."
         ),
@@ -358,6 +376,7 @@ def route_strategy(
     config: RoutingConfig | None = None,
     *,
     registry: TechniqueRegistry | None = None,
+    observed_analysis: AnalysisUsage | None = None,
 ) -> StrategyPlan:
     """Deterministically route a validated PIR into a budget-aware StrategyPlan."""
     cfg = config if config is not None else RoutingConfig()
@@ -366,7 +385,7 @@ def route_strategy(
     applicability = evaluate_applicability(reg, pir, features, cfg)
     app_by_id = {res.technique_id: res for res in applicability}
 
-    base_calls, base_tok_min, base_tok_max = _budget_baseline(cfg)
+    base_calls, base_tok_min, base_tok_max = analysis_baseline(cfg, observed_analysis)
 
     def _excluded_from(
         selected: tuple[TechniqueId, ...], extra_reasons: dict[TechniqueId, str]
@@ -408,6 +427,7 @@ def route_strategy(
         )
         return StrategyPlan(
             pir_reference=_pir_reference(pir),
+            observed_analysis=observed_analysis,
             extracted_features=features,
             routing_status=RoutingStatus.CLARIFICATION_REQUIRED,
             selected_techniques=(),
@@ -441,6 +461,23 @@ def route_strategy(
     # 2. Mandatory capability / external verification feasibility gate
     infeasible_reasons: list[str] = []
     unmet_prereqs: list[str] = []
+    if (
+        any(
+            o.mechanism == "external" and o.requirement.strength == "mandatory"
+            for o in features.verification_obligations
+        )
+        and not cfg.available_capabilities
+    ):
+        unmet_prereqs.append("No external verification capability supplied")
+        infeasible_reasons.append(
+            "External verification requires a retrieval capability."
+        )
+    if features.unresolved_verification:
+        unmet_prereqs.extend(features.unresolved_verification)
+        infeasible_reasons.extend(
+            f"Unresolved mandatory verification: {item}"
+            for item in features.unresolved_verification
+        )
     if features.unmet_required_capabilities:
         for cap in features.unmet_required_capabilities:
             unmet_prereqs.append(f"Missing mandatory capability: {cap}")
@@ -450,7 +487,7 @@ def route_strategy(
 
     cove_app = app_by_id[TechniqueId.CHAIN_OF_VERIFICATION]
     if (
-        features.verification_is_mandatory
+        features.model_verification_required
         and cove_app.status == ApplicabilityStatus.BLOCKED_PREREQUISITE
     ):
         unmet_prereqs.extend(cove_app.unmet_prerequisites)
@@ -461,6 +498,7 @@ def route_strategy(
     if infeasible_reasons:
         return StrategyPlan(
             pir_reference=_pir_reference(pir),
+            observed_analysis=observed_analysis,
             extracted_features=features,
             routing_status=RoutingStatus.INFEASIBLE,
             selected_techniques=(),
@@ -468,7 +506,7 @@ def route_strategy(
             applicability_results=applicability,
             selection_rationale=(
                 (
-                    "Task is infeasible because mandatory capabilities or external "
+                    "Task is infeasible because mandatory capabilities or "
                     "verification prerequisites are unmet."
                 ),
             ),
@@ -479,7 +517,8 @@ def route_strategy(
             estimated_token_overhead=(base_tok_min, base_tok_max),
             execution_budget=cfg,
             analysis_included_in_budget=cfg.include_analysis_in_budget,
-            budget_feasible=True,
+            budget_feasible=base_calls <= cfg.max_model_calls
+            and base_tok_max <= cfg.max_estimated_tokens,
             clarification_required=False,
             clarification_questions=(),
             unmet_prerequisites=tuple(dict.fromkeys(unmet_prereqs)),
@@ -500,6 +539,12 @@ def route_strategy(
     if is_app(TechniqueId.DIRECT_PROMPTING):
         selected.append(TechniqueId.DIRECT_PROMPTING)
         rationale.append(app_by_id[TechniqueId.DIRECT_PROMPTING].rule_rationale)
+        if features.verification_obligations:
+            rationale.extend(
+                f"Local validation: {o.check}"
+                for o in features.verification_obligations
+                if o.mechanism in ("structural", "source_grounding")
+            )
         # Allow zero-extra-call prompt transforms when explicitly supported
         if is_app(TechniqueId.DYNAMIC_FEW_SHOT):
             selected.append(TechniqueId.DYNAMIC_FEW_SHOT)
@@ -556,7 +601,7 @@ def route_strategy(
                 app_by_id[TechniqueId.CHAIN_OF_VERIFICATION].rule_rationale
             )
             if (
-                features.verification_is_mandatory
+                features.model_verification_required
                 or features.evidence_requirements.value == "yes"
             ):
                 mandatory_techniques.add(TechniqueId.CHAIN_OF_VERIFICATION)
@@ -591,10 +636,12 @@ def route_strategy(
         TechniqueId.META_PROMPTING,
         TechniqueId.SELF_REFINE,
         TechniqueId.CHAIN_OF_VERIFICATION,
+        TechniqueId.DYNAMIC_FEW_SHOT,
+        TechniqueId.CONTRASTIVE_PROMPTING,
     )
     current = list(selected)
     stages = _build_stages(tuple(current), app_by_id, features, cfg)
-    call_range, tok_range, feasible = _totals_for_stages(stages, cfg)
+    call_range, tok_range, feasible = _totals_for_stages(stages, cfg, observed_analysis)
 
     if not feasible:
         for opt in optional_prune_order:
@@ -620,7 +667,9 @@ def route_strategy(
                     "Pruned optional enhancement to stay within configured execution budget."
                 )
                 stages = _build_stages(tuple(current), app_by_id, features, cfg)
-                call_range, tok_range, feasible = _totals_for_stages(stages, cfg)
+                call_range, tok_range, feasible = _totals_for_stages(
+                    stages, cfg, observed_analysis
+                )
                 if feasible:
                     break
 
@@ -637,6 +686,7 @@ def route_strategy(
             )
         return StrategyPlan(
             pir_reference=_pir_reference(pir),
+            observed_analysis=observed_analysis,
             extracted_features=features,
             routing_status=RoutingStatus.INFEASIBLE,
             selected_techniques=(),
@@ -648,6 +698,10 @@ def route_strategy(
             stage_dependencies={},
             expected_model_call_range=call_range,
             estimated_token_overhead=tok_range,
+            estimated_future_tokens=(
+                tok_range[0] - base_tok_min,
+                tok_range[1] - base_tok_max,
+            ),
             execution_budget=cfg,
             analysis_included_in_budget=cfg.include_analysis_in_budget,
             budget_feasible=feasible,
@@ -661,6 +715,7 @@ def route_strategy(
     stage_deps = {s.stage_id: s.depends_on for s in stages}
     return StrategyPlan(
         pir_reference=_pir_reference(pir),
+        observed_analysis=observed_analysis,
         extracted_features=features,
         routing_status=RoutingStatus.READY,
         selected_techniques=tuple(current),
@@ -672,6 +727,10 @@ def route_strategy(
         stage_dependencies=stage_deps,
         expected_model_call_range=call_range,
         estimated_token_overhead=tok_range,
+        estimated_future_tokens=(
+            tok_range[0] - base_tok_min,
+            tok_range[1] - base_tok_max,
+        ),
         execution_budget=cfg,
         analysis_included_in_budget=cfg.include_analysis_in_budget,
         budget_feasible=True,

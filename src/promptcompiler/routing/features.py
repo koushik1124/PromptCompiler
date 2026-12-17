@@ -2,6 +2,7 @@ import re
 from typing import Literal
 
 from ..pir import PIR, Category, Complexity, Contract, Gap, Requirement
+from ..verification import Obligation, classify, output_contract
 
 TriState = Literal["yes", "no", "unknown"]
 FeatureSource = Literal["explicit", "inferred", "mixed", "none"]
@@ -54,6 +55,12 @@ class TaskFeatures(Contract):
     structured_output_requirements: FeatureAssessment
     verification_requirements: FeatureAssessment
     verification_is_mandatory: bool
+    verification_obligations: tuple[Obligation, ...]
+    model_verification_required: bool
+    unresolved_verification: tuple[str, ...]
+    raw_constraint_count: int
+    raw_mandatory_constraint_count: int
+    distinct_constraint_count: int
     external_verification_required: bool
     objective_answer_comparability: FeatureAssessment
     available_examples: FeatureAssessment
@@ -143,10 +150,14 @@ def extract_features(
         if r.source == "explicit"
     ]
     mandatory_constraints = tuple(
-        r.text for r in all_explicit if r.strength == "mandatory"
+        dict.fromkeys(r.text for r in all_explicit if r.strength == "mandatory")
     )
     preference_constraints = tuple(
-        r.text for r in all_explicit if r.strength == "preference"
+        dict.fromkeys(
+            r.text
+            for r in all_explicit
+            if r.strength == "preference" and r.text not in mandatory_constraints
+        )
     )
 
     negative_phrases = (
@@ -167,34 +178,39 @@ def extract_features(
         _has_phrase(c, negative_phrases) for c in mandatory_constraints
     )
 
-    # Sequential dependencies
-    seq_markers = (
-        "first",
-        "then",
-        "next",
-        "after",
-        "finally",
-        "step by step",
-        "followed by",
-        "once",
-        "before",
-        "subsequently",
-    )
-    seq_evidence: list[str] = []
+    # Distinguish dependent actions from attributes of one output.
+    actions = [
+        *([pir.primary_objective] if pir.primary_objective else []),
+        *pir.instructions,
+        *pir.secondary_objectives,
+    ]
+    # Match a dependent action in a single instruction or across adjacent
+    # operations. Do not concatenate duplicate primary and step descriptions.
     seq_reqs: list[Requirement] = []
-    if len(pir.instructions) >= 2:
-        seq_reqs.extend(pir.instructions)
-        seq_evidence.append(f"{len(pir.instructions)} ordered instructions")
-    if pir.primary_objective is not None and _has_phrase(
-        pir.primary_objective.text, seq_markers
-    ):
+    seq_evidence: list[str] = []
+    producer = re.compile(
+        r"\b(?:calculate|compute|derive|solve|extract|determine|estimate|generate|summarize|build|parse|filter|find|identify|sort|clean|normalize|create|write|analyze|convert|translate|collect|prepare|draft)\b",
+        re.IGNORECASE,
+    )
+    consumer = re.compile(
+        r"\b(?:use|using|based on|feed|apply .{1,32} to|(?:calculate|compute|derive|generate|predict|estimate) .{1,40} from)\s+(?:the\s+)?(?:that|those|these|it|previous|resulting|computed|calculated|extracted|intermediate|result|output|subtotal|summary|filtered|derived)\b"
+        r"|\b(?:rank|summarize|transform|filter|multiply|divide|sort|translate|compare|convert|apply|normalize|analyze)\s+(?:it|them|those|that|these|the (?:result|output|extracted|filtered|computed))\b",
+        re.IGNORECASE,
+    )
+    math_chain = re.compile(
+        r"\b(?:compute|calculate|derive|solve|estimate)\b.{1,220}?\b(?:evaluate|solve|apply|verify|test sensitivity|compare|add|subtract|multiply|divide)\b"
+        r"|\b(?:calculate|compute)\b.{1,180}\b(?:total|subtotal)\b.{1,180}\b(?:discount|surcharge|tax)\b",
+        re.IGNORECASE,
+    )
+    for group in (pir.instructions, pir.secondary_objectives, tuple(actions[:1])):
+        text = " ".join(dict.fromkeys(r.text for r in group))
+        first = producer.search(text)
+        if first and (consumer.search(text, first.end()) or math_chain.search(text)):
+            seq_reqs.extend(group)
+    if math_chain.search(pir.original_instruction) and pir.primary_objective:
         seq_reqs.append(pir.primary_objective)
-        seq_evidence.append(pir.primary_objective.text)
-    for sec in pir.secondary_objectives:
-        if _has_phrase(sec.text, seq_markers):
-            seq_reqs.append(sec)
-            seq_evidence.append(sec.text)
-
+    if seq_reqs:
+        seq_evidence.extend(dict.fromkeys(req.text for req in seq_reqs))
     if seq_evidence:
         seq_assessment = FeatureAssessment(
             value="yes",
@@ -222,21 +238,12 @@ def extract_features(
     decomp_evidence: list[str] = []
     if pir.task_complexity in (Complexity.MODERATE, Complexity.COMPLEX):
         decomp_evidence.append(f"task_complexity={pir.task_complexity.value}")
-    if obj_count >= 2:
+    if obj_count >= 2 and pir.task_complexity != Complexity.SIMPLE:
         decomp_evidence.append(f"objective_count={obj_count}")
-    if len(pir.instructions) >= 2:
-        decomp_evidence.append(f"instructions_count={len(pir.instructions)}")
-    if len(mandatory_constraints) >= 4:
-        decomp_evidence.append(f"mandatory_constraints={len(mandatory_constraints)}")
-
+    decomp_evidence.extend(seq_evidence)
     if decomp_evidence:
-        decomp_source: FeatureSource = (
-            "explicit"
-            if len(pir.instructions) >= 2 or len(mandatory_constraints) >= 4
-            else "inferred"
-        )
         decomp_assessment = FeatureAssessment(
-            value="yes", source=decomp_source, evidence=tuple(decomp_evidence)
+            value="yes", source="inferred", evidence=tuple(decomp_evidence)
         )
     elif pir.task_complexity == Complexity.UNKNOWN:
         decomp_assessment = FeatureAssessment(value="unknown", source="none")
@@ -347,6 +354,21 @@ def extract_features(
     else:
         creative_assessment = FeatureAssessment(value="no", source="none")
 
+    contract = output_contract(pir)
+    obligations = tuple(
+        classify(req, contract, pir) for req in pir.verification_requirements
+    )
+    local = {
+        o.requirement.text
+        for o in obligations
+        if o.mechanism in ("structural", "source_grounding")
+    }
+
+    def remaining_directives(text: str) -> str:
+        for directive in sorted(local, key=len, reverse=True):
+            text = text.replace(directive, " ")
+        return text
+
     # Evidence requirements & External knowledge requirements
     evidence_phrases = (
         "cite",
@@ -354,8 +376,9 @@ def extract_features(
         "citation",
         "citations",
         "peer-reviewed",
-        "source",
-        "sources",
+        "provide sources",
+        "with sources",
+        "source citations",
         "sec filing",
         "official",
         "publication",
@@ -371,7 +394,7 @@ def extract_features(
         *pir.verification_requirements,
         *pir.required_external_capabilities,
     ):
-        if _has_phrase(req.text, evidence_phrases):
+        if _has_phrase(remaining_directives(req.text), evidence_phrases):
             ev_reqs.append(req)
             ev_evidence.append(req.text)
     if ev_evidence:
@@ -515,11 +538,48 @@ def extract_features(
             *pir.instructions,
         )
     )
+    unresolved = [
+        *contract.unresolved,
+        *(
+            o.requirement.text
+            for o in obligations
+            if o.requirement.strength == "mandatory" and o.mechanism == "unknown"
+        ),
+    ]
+    model_required = any(
+        o.mechanism in ("semantic", "external")
+        and o.requirement.strength == "mandatory"
+        for o in obligations
+    )
+    # Preserve explicit verification directives outside the verification list.
+    model_required |= any(
+        r.strength == "mandatory"
+        and classify(r, contract, pir).mechanism
+        not in ("structural", "source_grounding")
+        and re.search(
+            r"\b(?:verify|verification|validate|audit|cite|citation)\b",
+            remaining_directives(r.text),
+            re.IGNORECASE,
+        )
+        is not None
+        for r in actions + list(pir.explicit_constraints)
+    )
     external_verif_required = (
-        evidence_assessment.value == "yes" and ext_assessment.value == "yes"
-    ) or any(
-        _has_phrase(r.text, ("sec", "official", "peer-reviewed", "current", "external"))
-        for r in (*pir.verification_requirements, *pir.required_external_capabilities)
+        any(o.mechanism == "external" for o in obligations)
+        or (evidence_assessment.value == "yes" and ext_assessment.value == "yes")
+        or any(
+            r.text not in local
+            and re.search(
+                r"\b(?:sec|official|peer-reviewed|current|external)\b",
+                r.text,
+                re.IGNORECASE,
+            )
+            is not None
+            for r in (
+                *pir.verification_requirements,
+                *pir.required_external_capabilities,
+            )
+        )
     )
 
     if verif_evidence:
@@ -635,7 +695,7 @@ def extract_features(
     missing_mandatory_inputs = tuple(
         inp.text
         for inp in pir.input_requirements
-        if inp.availability == "missing" and inp.strength == "mandatory"
+        if inp.availability != "provided" and inp.strength == "mandatory"
     )
 
     return TaskFeatures(
@@ -653,6 +713,15 @@ def extract_features(
         structured_output_requirements=struct_assessment,
         verification_requirements=verif_assessment,
         verification_is_mandatory=verif_mandatory,
+        verification_obligations=obligations,
+        model_verification_required=model_required,
+        unresolved_verification=tuple(unresolved),
+        raw_constraint_count=len(all_explicit),
+        raw_mandatory_constraint_count=sum(
+            r.strength == "mandatory" for r in all_explicit
+        ),
+        distinct_constraint_count=len(mandatory_constraints)
+        + len(preference_constraints),
         external_verification_required=external_verif_required,
         objective_answer_comparability=comp_assessment,
         available_examples=examples_assessment,

@@ -106,8 +106,9 @@ def test_prompt_variant_isolation() -> None:
         "P4_no_clarification",
     }
     assert set(variants.keys()) == expected_ids
-    assert analyzer.VERSION == "analyzer-v1"
-    assert variants["P4"].template == analyzer.TEMPLATE
+    assert analyzer.VERSION == "analyzer-v2"
+    assert variants["P4"].template == analyzer.load_prompt("analyzer-v1").template
+    assert variants["P4"].template != analyzer.TEMPLATE
     # P0..P4 templates must all be distinct
     progressive_templates = [variants[f"P{i}"].template for i in range(5)]
     assert len(set(progressive_templates)) == 5

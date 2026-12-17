@@ -1,8 +1,9 @@
 import hashlib
 import json
+from typing import Literal
 
 from ..engine.contracts import ExecutionBudget
-from ..engine.techniques.base import collect_mandatory_items
+from ..engine.techniques.base import collect_mandatory_items, wants_structured_json
 from ..engine.templates import load_technique_template
 from ..pir import PIR
 from ..providers.base import GenerationOptions
@@ -12,11 +13,9 @@ from ..providers.capabilities import (
 )
 from ..routing.registry import TechniqueId, TechniqueRegistry, default_registry
 from ..routing.router import (
-    ANALYSIS_CALL_COUNT,
-    ANALYSIS_TOKEN_MAX,
-    ANALYSIS_TOKEN_MIN,
     RoutingStatus,
     StrategyPlan,
+    analysis_baseline,
 )
 from .capabilities import RUNTIME_CAPABILITIES, check_runtime_capabilities
 from .plan import (
@@ -85,17 +84,28 @@ def compile_strategy(
         or (generation_options.model if generation_options else None)
         or "qwen/qwen3.8-27b"
     )
+    default_fmt: Literal["json_object", "text"] = (
+        "json_object" if wants_structured_json(pir) else "text"
+    )
     eff_options = generation_options or GenerationOptions(
         temperature=0.0,
-        response_format="json_object",
+        response_format=default_fmt,
         model=eff_model,
     )
+    updates: dict[str, object] = {}
     if eff_options.model is None:
-        eff_options = eff_options.model_copy(update={"model": eff_model})
+        updates["model"] = eff_model
+    if eff_options.response_format is None:
+        updates["response_format"] = default_fmt
+    if updates:
+        eff_options = eff_options.model_copy(update=updates)
 
     profile = resolve_model_profile(provider_name, eff_model)
     budget = _default_budget_from_strategy(strategy_plan, execution_budget)
     include_analysis = strategy_plan.execution_budget.include_analysis_in_budget
+    base_calls, base_tok_min, base_tok_max = analysis_baseline(
+        strategy_plan.execution_budget, strategy_plan.observed_analysis
+    )
     mandatory_items = collect_mandatory_items(pir)
     plan_id = _compute_plan_id(
         pir, strategy_plan, eff_options, budget, provider_name, eff_model
@@ -116,9 +126,6 @@ def compile_strategy(
         unsupported: tuple[str, ...] = (),
         reasons: tuple[str, ...] = (),
     ) -> CompiledPlan:
-        base_calls = ANALYSIS_CALL_COUNT if include_analysis else 0
-        base_tok_min = ANALYSIS_TOKEN_MIN if include_analysis else 0
-        base_tok_max = ANALYSIS_TOKEN_MAX if include_analysis else 0
         report = OptimizationReport(
             original_proposed_stages=orig_stage_ids,
             compiled_stages=(),
@@ -147,6 +154,7 @@ def compile_strategy(
             mandatory_constraints=mandatory_items,
             execution_bounds=budget,
             analysis_included_in_budget=include_analysis,
+            observed_analysis=strategy_plan.observed_analysis,
             estimated_model_calls=(base_calls, base_calls),
             estimated_tokens=(base_tok_min, base_tok_max),
             optimization_report=report,
@@ -639,10 +647,15 @@ def compile_strategy(
         t_sr = load_technique_template(TechniqueId.SELF_REFINE)
         iters = max(1, budget.max_refinement_iterations)
         shared_ops.append("self_refine_reuses_primary_draft")
-        eliminated_ops.append("self_refine_duplicate_initial_draft_call")
-        opt_rationale.append(
-            "Self-Refine consumes the existing primary draft without regenerating a duplicate initial draft."
-        )
+        if last_draft_stage != "primary_generate":
+            eliminated_ops.append("self_refine_duplicate_initial_draft_call")
+            opt_rationale.append(
+                "Self-Refine consumes the existing upstream draft without regenerating a duplicate initial draft."
+            )
+        else:
+            opt_rationale.append(
+                "Self-Refine consumes the baseline initial draft stage directly."
+            )
         stages.append(
             CompiledStage(
                 stage_id="refine_feedback",
@@ -701,14 +714,19 @@ def compile_strategy(
         t_cove = load_technique_template(TechniqueId.CHAIN_OF_VERIFICATION)
         max_q = min(budget.max_verification_questions, 4)
         verif_mandatory = (
-            strategy_plan.extracted_features.verification_is_mandatory
+            strategy_plan.extracted_features.model_verification_required
             or strategy_plan.extracted_features.evidence_requirements.value == "yes"
         )
         shared_ops.append("cove_reuses_existing_draft")
-        eliminated_ops.append("cove_duplicate_initial_draft_call")
-        opt_rationale.append(
-            "Chain-of-Verification reuses the preceding draft (after any refinement) so verified claims are not invalidated by later edits."
-        )
+        if last_draft_stage != "primary_generate":
+            eliminated_ops.append("cove_duplicate_initial_draft_call")
+            opt_rationale.append(
+                "Chain-of-Verification reuses the preceding upstream/refined draft so no duplicate initial draft is generated and verified claims are not invalidated by later edits."
+            )
+        else:
+            opt_rationale.append(
+                "Chain-of-Verification consumes the baseline initial draft stage directly."
+            )
         stages.append(
             CompiledStage(
                 stage_id="verify_questions",
@@ -799,9 +817,6 @@ def compile_strategy(
         )
 
     # Calculate before/after call and token comparisons
-    base_calls = ANALYSIS_CALL_COUNT if include_analysis else 0
-    base_tok_min = ANALYSIS_TOKEN_MIN if include_analysis else 0
-    base_tok_max = ANALYSIS_TOKEN_MAX if include_analysis else 0
 
     standalone_calls_min = base_calls
     standalone_calls_max = base_calls
@@ -854,8 +869,13 @@ def compile_strategy(
         mandatory_constraints=mandatory_items,
         execution_bounds=budget,
         analysis_included_in_budget=include_analysis,
+        observed_analysis=strategy_plan.observed_analysis,
         estimated_model_calls=(compiled_calls_min, compiled_calls_max),
         estimated_tokens=(compiled_tok_min, compiled_tok_max),
+        estimated_future_tokens=(
+            compiled_tok_min - base_tok_min,
+            compiled_tok_max - base_tok_max,
+        ),
         optimization_report=report,
         compilation_warnings=tuple(warnings),
         unsupported_operations=(),

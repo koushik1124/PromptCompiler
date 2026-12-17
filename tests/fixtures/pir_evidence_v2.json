@@ -1,0 +1,209 @@
+{
+  "prompt_version": "analyzer-v2",
+  "prompt_sha256": "5f02eecf9ce99e2447337ba6dd61dd43cbe3ba4817bad65744fcb7048397e38b",
+  "system_sha256": "267284218144d97976c6b87094db2763e6c4c4a2d8ec4a41dac79760e2710182",
+  "model": "qwen/qwen3.8-27b",
+  "actual_provider_attempts": 1,
+  "finish_reason": "stop",
+  "usage": {
+    "prompt_tokens": 1878,
+    "completion_tokens": 1667,
+    "total_tokens": 3545
+  },
+  "error_count": 0,
+  "raw_completion": "{\n  \"primary_objective\": {\n    \"text\": \"Extract vendor_name, invoice_number, and total_eur as a raw JSON object with numeric total_eur and zero markdown fences from the billing notice: 'Northwind Freight issued invoice INV-4092 for 1280 EUR payable net 30.'\",\n    \"source\": \"explicit\",\n    \"strength\": \"mandatory\",\n    \"rationale\": null\n  },\n  \"secondary_objectives\": [],\n  \"instructions\": [\n    {\n      \"text\": \"Extract vendor_name, invoice_number, and total_eur\",\n      \"source\": \"explicit\",\n      \"strength\": \"mandatory\",\n      \"rationale\": null\n    },\n    {\n      \"text\": \"as a raw JSON object\",\n      \"source\": \"explicit\",\n      \"strength\": \"mandatory\",\n      \"rationale\": null\n    },\n    {\n      \"text\": \"with numeric total_eur\",\n      \"source\": \"explicit\",\n      \"strength\": \"mandatory\",\n      \"rationale\": null\n    },\n    {\n      \"text\": \"zero markdown fences\",\n      \"source\": \"explicit\",\n      \"strength\": \"mandatory\",\n      \"rationale\": null\n    },\n    {\n      \"text\": \"from the billing notice: 'Northwind Freight issued invoice INV-4092 for 1280 EUR payable net 30.'\",\n      \"source\": \"explicit\",\n      \"strength\": \"mandatory\",\n      \"rationale\": null\n    }\n  ],\n  \"task_category\": \"analysis\",\n  \"task_complexity\": \"simple\",\n  \"input_requirements\": [\n    {\n      \"text\": \"billing notice: 'Northwind Freight issued invoice INV-4092 for 1280 EUR payable net 30.'\",\n      \"source\": \"explicit\",\n      \"strength\": \"mandatory\",\n      \"rationale\": null,\n      \"availability\": \"provided\"\n    }\n  ],\n  \"available_context\": [\n    \"Northwind Freight issued invoice INV-4092 for 1280 EUR payable net 30.\"\n  ],\n  \"explicit_constraints\": [\n    {\n      \"text\": \"raw JSON object\",\n      \"source\": \"explicit\",\n      \"strength\": \"mandatory\",\n      \"rationale\": null\n    },\n    {\n      \"text\": \"numeric total_eur\",\n      \"source\": \"explicit\",\n      \"strength\": \"mandatory\",\n      \"rationale\": null\n    },\n    {\n      \"text\": \"zero markdown fences\",\n      \"source\": \"explicit\",\n      \"strength\": \"mandatory\",\n      \"rationale\": null\n    }\n  ],\n  \"inferred_constraints\": [\n    {\n      \"text\": \"The output must be valid JSON\",\n      \"source\": \"inferred\",\n      \"strength\": \"mandatory\",\n      \"rationale\": \"Operationalizes the requirement for a 'raw JSON object'.\"\n    },\n    {\n      \"text\": \"The output must contain exactly the keys vendor_name, invoice_number, and total_eur\",\n      \"source\": \"inferred\",\n      \"strength\": \"mandatory\",\n      \"rationale\": \"Operationalizes the instruction to 'Extract vendor_name, invoice_number, and total_eur'.\"\n    },\n    {\n      \"text\": \"The value for total_eur must be a JSON number type\",\n      \"source\": \"inferred\",\n      \"strength\": \"mandatory\",\n      \"rationale\": \"Operationalizes the constraint 'numeric total_eur'.\"\n    },\n    {\n      \"text\": \"The output must not contain any markdown code fence delimiters (e.g., ```)\",\n      \"source\": \"inferred\",\n      \"strength\": \"mandatory\",\n      \"rationale\": \"Operationalizes the constraint 'zero markdown fences'.\"\n    }\n  ],\n  \"output_requirements\": [\n    {\n      \"text\": \"raw JSON object\",\n      \"source\": \"explicit\",\n      \"strength\": \"mandatory\",\n      \"rationale\": null\n    },\n    {\n      \"text\": \"numeric total_eur\",\n      \"source\": \"explicit\",\n      \"strength\": \"mandatory\",\n      \"rationale\": null\n    },\n    {\n      \"text\": \"zero markdown fences\",\n      \"source\": \"explicit\",\n      \"strength\": \"mandatory\",\n      \"rationale\": null\n    }\n  ],\n  \"success_criteria\": [\n    {\n      \"text\": \"The output is a valid JSON object\",\n      \"source\": \"inferred\",\n      \"strength\": \"mandatory\",\n      \"rationale\": \"Derived from the requirement for a 'raw JSON object'.\"\n    },\n    {\n      \"text\": \"The JSON object contains the keys vendor_name, invoice_number, and total_eur\",\n      \"source\": \"inferred\",\n      \"strength\": \"mandatory\",\n      \"rationale\": \"Derived from the instruction to extract these specific fields.\"\n    },\n    {\n      \"text\": \"The value of total_eur is a numeric type\",\n      \"source\": \"inferred\",\n      \"strength\": \"mandatory\",\n      \"rationale\": \"Derived from the constraint 'numeric total_eur'.\"\n    },\n    {\n      \"text\": \"The output contains no markdown fences\",\n      \"source\": \"inferred\",\n      \"strength\": \"mandatory\",\n      \"rationale\": \"Derived from the constraint 'zero markdown fences'.\"\n    },\n    {\n      \"text\": \"vendor_name is 'Northwind Freight'\",\n      \"source\": \"inferred\",\n      \"strength\": \"mandatory\",\n      \"rationale\": \"Derived from the provided billing notice text.\"\n    },\n    {\n      \"text\": \"invoice_number is 'INV-4092'\",\n      \"source\": \"inferred\",\n      \"strength\": \"mandatory\",\n      \"rationale\": \"Derived from the provided billing notice text.\"\n    },\n    {\n      \"text\": \"total_eur is 1280\",\n      \"source\": \"inferred\",\n      \"strength\": \"mandatory\",\n      \"rationale\": \"Derived from the provided billing notice text.\"\n    }\n  ],\n  \"ambiguities\": [],\n  \"contradictions\": [],\n  \"assumptions\": [\n    \"The extracted values should match the text in the provided billing notice exactly where applicable (e.g., vendor name and invoice number).\"\n  ],\n  \"verification_requirements\": [\n    {\n      \"text\": \"Validate that the output parses as JSON\",\n      \"source\": \"inferred\",\n      \"strength\": \"mandatory\",\n      \"rationale\": \"Ensures the 'raw JSON object' constraint is met.\"\n    },\n    {\n      \"text\": \"Check that total_eur is a number\",\n      \"source\": \"inferred\",\n      \"strength\": \"mandatory\",\n      \"rationale\": \"Ensures the 'numeric total_eur' constraint is met.\"\n    },\n    {\n      \"text\": \"Check that the output does not contain markdown fence characters\",\n      \"source\": \"inferred\",\n      \"strength\": \"mandatory\",\n      \"rationale\": \"Ensures the 'zero markdown fences' constraint is met.\"\n    }\n  ],\n  \"required_external_capabilities\": [],\n  \"execution_budget_preferences\": []\n}",
+  "validated_pir": {
+    "primary_objective": {
+      "text": "Extract vendor_name, invoice_number, and total_eur as a raw JSON object with numeric total_eur and zero markdown fences from the billing notice: 'Northwind Freight issued invoice INV-4092 for 1280 EUR payable net 30.'",
+      "source": "explicit",
+      "strength": "mandatory",
+      "rationale": null
+    },
+    "secondary_objectives": [],
+    "instructions": [
+      {
+        "text": "Extract vendor_name, invoice_number, and total_eur",
+        "source": "explicit",
+        "strength": "mandatory",
+        "rationale": null
+      },
+      {
+        "text": "as a raw JSON object",
+        "source": "explicit",
+        "strength": "mandatory",
+        "rationale": null
+      },
+      {
+        "text": "with numeric total_eur",
+        "source": "explicit",
+        "strength": "mandatory",
+        "rationale": null
+      },
+      {
+        "text": "zero markdown fences",
+        "source": "explicit",
+        "strength": "mandatory",
+        "rationale": null
+      },
+      {
+        "text": "from the billing notice: 'Northwind Freight issued invoice INV-4092 for 1280 EUR payable net 30.'",
+        "source": "explicit",
+        "strength": "mandatory",
+        "rationale": null
+      }
+    ],
+    "task_category": "analysis",
+    "task_complexity": "simple",
+    "input_requirements": [
+      {
+        "text": "billing notice: 'Northwind Freight issued invoice INV-4092 for 1280 EUR payable net 30.'",
+        "source": "explicit",
+        "strength": "mandatory",
+        "rationale": null,
+        "availability": "provided"
+      }
+    ],
+    "available_context": [
+      "Northwind Freight issued invoice INV-4092 for 1280 EUR payable net 30."
+    ],
+    "explicit_constraints": [
+      {
+        "text": "raw JSON object",
+        "source": "explicit",
+        "strength": "mandatory",
+        "rationale": null
+      },
+      {
+        "text": "numeric total_eur",
+        "source": "explicit",
+        "strength": "mandatory",
+        "rationale": null
+      },
+      {
+        "text": "zero markdown fences",
+        "source": "explicit",
+        "strength": "mandatory",
+        "rationale": null
+      }
+    ],
+    "inferred_constraints": [
+      {
+        "text": "The output must be valid JSON",
+        "source": "inferred",
+        "strength": "mandatory",
+        "rationale": "Operationalizes the requirement for a 'raw JSON object'."
+      },
+      {
+        "text": "The output must contain exactly the keys vendor_name, invoice_number, and total_eur",
+        "source": "inferred",
+        "strength": "mandatory",
+        "rationale": "Operationalizes the instruction to 'Extract vendor_name, invoice_number, and total_eur'."
+      },
+      {
+        "text": "The value for total_eur must be a JSON number type",
+        "source": "inferred",
+        "strength": "mandatory",
+        "rationale": "Operationalizes the constraint 'numeric total_eur'."
+      },
+      {
+        "text": "The output must not contain any markdown code fence delimiters (e.g., ```)",
+        "source": "inferred",
+        "strength": "mandatory",
+        "rationale": "Operationalizes the constraint 'zero markdown fences'."
+      }
+    ],
+    "output_requirements": [
+      {
+        "text": "raw JSON object",
+        "source": "explicit",
+        "strength": "mandatory",
+        "rationale": null
+      },
+      {
+        "text": "numeric total_eur",
+        "source": "explicit",
+        "strength": "mandatory",
+        "rationale": null
+      },
+      {
+        "text": "zero markdown fences",
+        "source": "explicit",
+        "strength": "mandatory",
+        "rationale": null
+      }
+    ],
+    "success_criteria": [
+      {
+        "text": "The output is a valid JSON object",
+        "source": "inferred",
+        "strength": "mandatory",
+        "rationale": "Derived from the requirement for a 'raw JSON object'."
+      },
+      {
+        "text": "The JSON object contains the keys vendor_name, invoice_number, and total_eur",
+        "source": "inferred",
+        "strength": "mandatory",
+        "rationale": "Derived from the instruction to extract these specific fields."
+      },
+      {
+        "text": "The value of total_eur is a numeric type",
+        "source": "inferred",
+        "strength": "mandatory",
+        "rationale": "Derived from the constraint 'numeric total_eur'."
+      },
+      {
+        "text": "The output contains no markdown fences",
+        "source": "inferred",
+        "strength": "mandatory",
+        "rationale": "Derived from the constraint 'zero markdown fences'."
+      },
+      {
+        "text": "vendor_name is 'Northwind Freight'",
+        "source": "inferred",
+        "strength": "mandatory",
+        "rationale": "Derived from the provided billing notice text."
+      },
+      {
+        "text": "invoice_number is 'INV-4092'",
+        "source": "inferred",
+        "strength": "mandatory",
+        "rationale": "Derived from the provided billing notice text."
+      },
+      {
+        "text": "total_eur is 1280",
+        "source": "inferred",
+        "strength": "mandatory",
+        "rationale": "Derived from the provided billing notice text."
+      }
+    ],
+    "ambiguities": [],
+    "contradictions": [],
+    "assumptions": [
+      "The extracted values should match the text in the provided billing notice exactly where applicable (e.g., vendor name and invoice number)."
+    ],
+    "verification_requirements": [
+      {
+        "text": "Validate that the output parses as JSON",
+        "source": "inferred",
+        "strength": "mandatory",
+        "rationale": "Ensures the 'raw JSON object' constraint is met."
+      },
+      {
+        "text": "Check that total_eur is a number",
+        "source": "inferred",
+        "strength": "mandatory",
+        "rationale": "Ensures the 'numeric total_eur' constraint is met."
+      },
+      {
+        "text": "Check that the output does not contain markdown fence characters",
+        "source": "inferred",
+        "strength": "mandatory",
+        "rationale": "Ensures the 'zero markdown fences' constraint is met."
+      }
+    ],
+    "required_external_capabilities": [],
+    "execution_budget_preferences": [],
+    "schema_version": "1.0",
+    "original_instruction": "Extract vendor_name, invoice_number, and total_eur as a raw JSON object with numeric total_eur and zero markdown fences from the billing notice: 'Northwind Freight issued invoice INV-4092 for 1280 EUR payable net 30.'"
+  }
+}

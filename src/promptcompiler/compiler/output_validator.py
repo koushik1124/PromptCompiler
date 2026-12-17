@@ -1,8 +1,15 @@
 import json
+import math
 import re
 from typing import Literal
 
 from ..pir import PIR, Contract
+from ..verification import (
+    classify,
+    extract_prohibited_literal,
+    output_contract,
+    prohibited_literal_violated,
+)
 
 CheckStatus = Literal[
     "passed",
@@ -71,15 +78,22 @@ def _extract_line_or_bullet_limit(text: str) -> tuple[str, int] | None:
     return None
 
 
-def _extract_expected_json_fields(pir: PIR) -> tuple[str, ...]:
-    candidates = re.findall(
-        r"\b([a-z][a-z0-9]*_[a-z0-9_]+)\b", pir.original_instruction
-    )
-    seen: list[str] = []
-    for c in candidates:
-        if c not in seen:
-            seen.append(c)
-    return tuple(seen)
+def _reject_constant(value: str) -> None:
+    raise ValueError("Non-finite JSON number")
+
+
+def _finite_number(value: str) -> float:
+    number = float(value)
+    if not math.isfinite(number):
+        raise ValueError("Non-finite JSON number")
+    return number
+
+
+def _unique_object(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    result = dict(pairs)
+    if len(result) != len(pairs):
+        raise ValueError("Duplicate JSON object key")
+    return result
 
 
 def validate_final_output(
@@ -110,70 +124,110 @@ def validate_final_output(
     ]
     joined = " ".join(constraint_texts).casefold()
 
-    # 1. JSON parsing & schema/required fields
-    wants_json = "json" in joined
-    parsed_json: object | None = None
-    if wants_json:
+    def check(name: str, passed: bool, description: str) -> None:
+        if not passed:
+            failures.append(description)
+        checks.append(
+            OutputCheckResult(
+                check_name=name,
+                status="passed" if passed else "failed",
+                detail=description if not passed else f"{name} satisfied",
+            )
+        )
+
+    contract = output_contract(pir)
+    parsed: object = None
+    if contract.requires_json:
         try:
-            parsed_json = json.loads(final_output)
-            checks.append(
-                OutputCheckResult(
-                    check_name="json_syntax",
-                    status="passed",
-                    detail="Output parsed as valid JSON.",
+            parsed = json.loads(
+                final_output,
+                parse_constant=_reject_constant,
+                parse_float=_finite_number,
+                object_pairs_hook=_unique_object,
+            )
+        except (ValueError, RecursionError):
+            check(
+                "json_syntax",
+                False,
+                "Expected strict JSON with unique keys and finite numbers.",
+            )
+        else:
+            check("json_syntax", True, "")
+        if contract.object_required:
+            check(
+                "json_object",
+                isinstance(parsed, dict),
+                "Expected a top-level JSON object.",
+            )
+        if contract.array_required:
+            check(
+                "json_array",
+                isinstance(parsed, list),
+                "Expected a top-level JSON array.",
+            )
+        items = (
+            parsed if contract.array_required and isinstance(parsed, list) else [parsed]
+        )
+        for item in items:
+            obj = item if isinstance(item, dict) else {}
+            if contract.keys:
+                missing = [k for k in contract.keys if k not in obj]
+                check(
+                    "required_fields",
+                    not missing,
+                    f"Missing required fields: {missing}",
                 )
-            )
-        except json.JSONDecodeError as exc:
-            msg = f"Expected JSON output, got JSONDecodeError: {exc.msg}"
-            failures.append(msg)
-            checks.append(
-                OutputCheckResult(check_name="json_syntax", status="failed", detail=msg)
-            )
+            if contract.exact_keys:
+                check(
+                    "exact_keys",
+                    set(obj) == set(contract.keys),
+                    "Expected exactly the requested JSON keys.",
+                )
+            for key in contract.numbers:
+                check(
+                    "numeric_type",
+                    type(obj.get(key)) in (int, float),
+                    f"Expected a JSON number for {key}.",
+                )
     else:
         checks.append(
             OutputCheckResult(
                 check_name="json_syntax",
                 status="not_applicable",
-                detail="JSON output was not requested.",
+                detail="No JSON output requested.",
             )
         )
-
-    expected_fields = _extract_expected_json_fields(pir)
-    if wants_json and expected_fields:
-        if isinstance(parsed_json, dict):
-            missing_fields = [f for f in expected_fields if f not in parsed_json]
-            if missing_fields:
-                msg = f"Missing expected JSON fields: {missing_fields}"
-                failures.append(msg)
-                checks.append(
-                    OutputCheckResult(
-                        check_name="required_fields", status="failed", detail=msg
-                    )
-                )
-            else:
-                checks.append(
-                    OutputCheckResult(
-                        check_name="required_fields",
-                        status="passed",
-                        detail=f"All expected fields present: {list(expected_fields)}",
-                    )
-                )
-        else:
-            msg = "JSON object expected for field validation."
-            failures.append(msg)
-            checks.append(
-                OutputCheckResult(
-                    check_name="required_fields", status="failed", detail=msg
-                )
-            )
-    else:
-        checks.append(
-            OutputCheckResult(
-                check_name="required_fields",
-                status="not_applicable",
-                detail="No explicit snake_case JSON fields identified.",
-            )
+    if contract.forbid_fences:
+        check(
+            "no_markdown_fences",
+            not re.search(r"`{3}|~{3}", final_output),
+            "Markdown fences are prohibited.",
         )
+    for problem in contract.unresolved:
+        check("unresolved_contract", False, problem)
+    obligations = [
+        classify(req, contract, pir) for req in pir.verification_requirements
+    ]
+    for obligation in obligations:
+        if obligation.requirement.strength != "mandatory":
+            continue
+        if obligation.mechanism == "source_grounding" and obligation.field:
+            field_value = (
+                parsed.get(obligation.field) if isinstance(parsed, dict) else None
+            )
+            check(
+                "verbatim_context",
+                isinstance(field_value, str)
+                and bool(field_value.strip())
+                and any(field_value in c for c in pir.available_context),
+                "Field must occur verbatim in supplied context.",
+            )
+        if obligation.mechanism == "unknown":
+            check(
+                "unresolved_verification",
+                False,
+                "Unsupported mandatory verification obligation.",
+            )
 
     # 2. Word count bounds
     word_limits = [
@@ -262,45 +316,60 @@ def validate_final_output(
             )
         )
 
-    # 4. Prohibited literal content (e.g., "without mentioning X", "excluding X")
-    prohibited_checked = False
+    # 4. Prohibited literal content (shared with verification.py contract)
+    prohibited_targets: list[tuple[str, str]] = []
+    seen_phrases: set[str] = set()
     for req in pir.explicit_constraints:
         if req.strength != "mandatory":
             continue
-        m_excl = re.search(
-            r"(?:excluding|without mentioning|must not include)\s+(.+)$",
-            req.text,
-            flags=re.IGNORECASE,
-        )
-        if m_excl:
+        lit = extract_prohibited_literal(req.text)
+        if (
+            lit
+            and lit in contract.prohibited_literals
+            and lit.casefold() not in seen_phrases
+        ):
+            seen_phrases.add(lit.casefold())
+            prohibited_targets.append((lit, req.text))
+    for lit in contract.prohibited_literals:
+        if lit.casefold() not in seen_phrases:
+            seen_phrases.add(lit.casefold())
+            prohibited_targets.append((lit, lit))
+    for obligation in obligations:
+        if (
+            obligation.requirement.strength == "mandatory"
+            and obligation.check == "prohibited_literal_content"
+            and obligation.prohibited_content
+            and obligation.prohibited_content.casefold() not in seen_phrases
+        ):
+            seen_phrases.add(obligation.prohibited_content.casefold())
+            prohibited_targets.append(
+                (obligation.prohibited_content, obligation.requirement.text)
+            )
+
+    prohibited_checked = False
+    for phrase, ref_text in prohibited_targets:
+        if prohibited_literal_violated(phrase, final_output):
             prohibited_checked = True
-            phrase = m_excl.group(1).strip().strip(".").casefold()
-            # Check explicit unambiguous token match if phrase is short literal
-            tokens = [
-                tok
-                for tok in re.findall(r"[a-z0-9_-]+", phrase)
-                if tok not in {"any", "internal", "the", "a", "an", "ids"}
-            ]
-            if tokens and all(tok in final_output.casefold() for tok in tokens):
-                msg = f"Output appears to violate exclusion constraint '{req.text}'."
-                failures.append(msg)
-                checks.append(
-                    OutputCheckResult(
-                        check_name="prohibited_literal_content",
-                        status="failed",
-                        detail=msg,
-                        constraint_ref=req.text,
-                    )
+            msg = f"Output appears to violate exclusion constraint '{ref_text}'."
+            failures.append(msg)
+            checks.append(
+                OutputCheckResult(
+                    check_name="prohibited_literal_content",
+                    status="failed",
+                    detail=msg,
+                    constraint_ref=ref_text,
                 )
-            else:
-                checks.append(
-                    OutputCheckResult(
-                        check_name="prohibited_literal_content",
-                        status="passed",
-                        detail=f"No literal violation detected for '{req.text}'.",
-                        constraint_ref=req.text,
-                    )
+            )
+        elif phrase:
+            prohibited_checked = True
+            checks.append(
+                OutputCheckResult(
+                    check_name="prohibited_literal_content",
+                    status="passed",
+                    detail=f"No literal violation detected for '{ref_text}'.",
+                    constraint_ref=ref_text,
                 )
+            )
     if not prohibited_checked:
         checks.append(
             OutputCheckResult(
@@ -339,11 +408,17 @@ def validate_final_output(
         )
 
     # 6. Semantic requirements are NEVER falsely certified as deterministically verified
+    # Only remove criteria that the structural checks above actually cover.
     semantic_items = [
-        *(r.text for r in pir.explicit_constraints),
-        *(r.text for r in pir.success_criteria),
-        *(r.text for r in pir.verification_requirements),
+        r.text
+        for r in (*pir.explicit_constraints, *pir.success_criteria)
+        if classify(r, contract, pir).mechanism != "structural"
     ]
+    semantic_items.extend(
+        o.requirement.text
+        for o in obligations
+        if o.mechanism not in ("structural", "source_grounding")
+    )
     if semantic_items:
         unverifiable.extend(semantic_items)
         checks.append(

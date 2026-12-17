@@ -1,0 +1,156 @@
+{
+  "package_version": "1.0",
+  "experiment_id": "m5-pilot-v1",
+  "seed": 42,
+  "cases": [
+    {
+      "case_id": "m5-dev-01",
+      "task_type": "simple_translation",
+      "original_instruction": "Translate 'Where is the nearest train station?' into Spanish cleanly, using at most 12 words.",
+      "supplied_context": [],
+      "rubric_criteria": [
+        {
+          "criterion_name": "relevance",
+          "description": "Accurately translates the English question into natural Spanish without extra commentary.",
+          "anchor_1_poor": "Untranslated, wrong meaning, or verbose filler.",
+          "anchor_3_acceptable": "Understandable Spanish translation with minor awkwardness.",
+          "anchor_5_excellent": "Natural, idiomatic Spanish translation preserving exact meaning."
+        },
+        {
+          "criterion_name": "instruction_adherence",
+          "description": "Obeys the Spanish language and word limit requirements.",
+          "anchor_1_poor": "Violates target language or word limit.",
+          "anchor_3_acceptable": "Target language correct with minor superfluous wording.",
+          "anchor_5_excellent": "Strict adherence to target language and word budget."
+        }
+      ],
+      "candidates": [
+        {
+          "label": "Candidate A",
+          "execution_status": "PROVIDER_FAILED",
+          "output_text": null,
+          "questions": []
+        },
+        {
+          "label": "Candidate B",
+          "execution_status": "PROVIDER_FAILED",
+          "output_text": null,
+          "questions": []
+        }
+      ],
+      "review_status": "pending",
+      "preferred_label": null,
+      "scores_by_label": {
+        "Candidate A": {
+          "relevance": null,
+          "instruction_adherence": null
+        },
+        "Candidate B": {
+          "relevance": null,
+          "instruction_adherence": null
+        }
+      },
+      "reviewer_rationale": null
+    },
+    {
+      "case_id": "m5-dev-02",
+      "task_type": "structured_extraction",
+      "original_instruction": "Extract vendor_name, invoice_number, and total_eur as a raw JSON object with numeric total_eur and zero markdown fences from the billing notice: 'Northwind Freight issued invoice INV-4092 for 1280 EUR payable net 30.'",
+      "supplied_context": [
+        "Billing Notice: Northwind Freight issued invoice INV-4092 for 1280 EUR payable net 30."
+      ],
+      "rubric_criteria": [
+        {
+          "criterion_name": "instruction_adherence",
+          "description": "Strict compliance with raw JSON output and exact schema fields.",
+          "anchor_1_poor": "Wrapped in prose/fences or wrong keys/values.",
+          "anchor_3_acceptable": "Correct values with minor formatting violation.",
+          "anchor_5_excellent": "Clean raw JSON with exact schema and numeric value."
+        }
+      ],
+      "candidates": [
+        {
+          "label": "Candidate A",
+          "execution_status": "PROVIDER_FAILED",
+          "output_text": null,
+          "questions": []
+        },
+        {
+          "label": "Candidate B",
+          "execution_status": "VALIDATION_FAILED",
+          "output_text": null,
+          "questions": []
+        },
+        {
+          "label": "Candidate C",
+          "execution_status": "COMPLETED",
+          "output_text": "{\"vendor_name\":\"Northwind Freight\",\"invoice_number\":\"INV-4092\",\"total_eur\":1280}",
+          "questions": []
+        }
+      ],
+      "review_status": "pending",
+      "preferred_label": null,
+      "scores_by_label": {
+        "Candidate A": {
+          "instruction_adherence": null
+        },
+        "Candidate B": {
+          "instruction_adherence": null
+        },
+        "Candidate C": {
+          "instruction_adherence": null
+        }
+      },
+      "reviewer_rationale": null
+    },
+    {
+      "case_id": "m5-dev-03",
+      "task_type": "multi_step_arithmetic",
+      "original_instruction": "A warehouse packs 18 crates holding 12 sensors each and 7 crates holding 20 sensors each. After inspecting the shipment, 26 faulty sensors are removed, and the remaining sensors are sold at 4 USD each. Calculate the remaining sensor count and gross revenue in USD, and output JSON with keys remaining_units and gross_revenue_usd.",
+      "supplied_context": [],
+      "rubric_criteria": [
+        {
+          "criterion_name": "completeness",
+          "description": "Arithmetic result is accurate and formatted as requested JSON.",
+          "anchor_1_poor": "Incorrect arithmetic or missing answer fields.",
+          "anchor_3_acceptable": "Correct numbers embedded in non-JSON prose.",
+          "anchor_5_excellent": "Exact verified JSON fields remaining_units=330 and gross_revenue_usd=1320."
+        }
+      ],
+      "candidates": [
+        {
+          "label": "Candidate A",
+          "execution_status": "VALIDATION_FAILED",
+          "output_text": null,
+          "questions": []
+        },
+        {
+          "label": "Candidate B",
+          "execution_status": "VALIDATION_FAILED",
+          "output_text": null,
+          "questions": []
+        },
+        {
+          "label": "Candidate C",
+          "execution_status": "COMPLETED",
+          "output_text": "```json\n{\n  \"remaining_units\": 318,\n  \"gross_revenue_usd\": 1272\n}\n```",
+          "questions": []
+        }
+      ],
+      "review_status": "pending",
+      "preferred_label": null,
+      "scores_by_label": {
+        "Candidate A": {
+          "completeness": null
+        },
+        "Candidate B": {
+          "completeness": null
+        },
+        "Candidate C": {
+          "completeness": null
+        }
+      },
+      "reviewer_rationale": null
+    }
+  ]
+}

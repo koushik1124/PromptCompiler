@@ -48,6 +48,7 @@ class Message(BaseModel):
 
 class Choice(BaseModel):
     message: Message
+    finish_reason: str | None = None
 
 
 class Envelope(BaseModel):
@@ -378,7 +379,10 @@ class GroqProvider:
                 else None
             )
             headers = _extract_rate_limit_headers(response.headers, key)
-            return Completion(content, usage, attempt, headers)
+            finish_reason = envelope.choices[0].finish_reason
+            if finish_reason is not None and key in finish_reason:
+                finish_reason = None
+            return Completion(content, usage, attempt, headers, finish_reason)
         except (ValidationError, IndexError):
             raise InvalidOutput(
                 "Invalid provider response envelope", attempts=attempt

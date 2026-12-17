@@ -119,6 +119,14 @@ class Completion:
     usage: Usage | None = None
     attempts: int = 1
     rate_limit_headers: dict[str, str] = field(default_factory=dict)
+    finish_reason: str | None = None
+
+
+def is_length_truncation(finish_reason: str | None) -> bool:
+    """Return True when provider metadata indicates token-length truncation."""
+    if finish_reason is None:
+        return False
+    return finish_reason.strip().casefold() in {"length", "max_tokens"}
 
 
 class Provider(Protocol):

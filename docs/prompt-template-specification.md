@@ -30,4 +30,4 @@ All Milestone 3 technique prompts are stored as versioned JSON files separate fr
 8. `chain_of_verification-v1.json`
 9. `self_refine-v1.json`
 
-Production analyzer prompt [analyzer-v1.txt](../src/promptcompiler/prompts/analyzer-v1.txt) remains completely separate and unmodified.
+The default [analyzer-v2.txt](../src/promptcompiler/prompts/analyzer-v2.txt) and historical [analyzer-v1.txt](../src/promptcompiler/prompts/analyzer-v1.txt) remain separate from technique templates.

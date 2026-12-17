@@ -4,7 +4,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from ..analyzer import TEMPLATE as PRODUCTION_TEMPLATE
+from ..analyzer import load_prompt
 
 DEFAULT_PROMPTS_DIR = Path(__file__).resolve().parents[3] / "experiments" / "prompts"
 
@@ -58,6 +58,11 @@ def load_variants(prompts_dir: Path | None = None) -> dict[str, PromptVariant]:
         loaded[entry.id] = PromptVariant(
             metadata=entry, template=template, sha256=digest
         )
-    if "P4" in loaded and loaded["P4"].template != PRODUCTION_TEMPLATE:
-        raise ValueError("P4 template diverged from production analyzer-v1.txt")
+    if (
+        "P4" in loaded
+        and loaded["P4"].template != load_prompt(manifest.production_baseline).template
+    ):
+        raise ValueError(
+            f"P4 template diverged from {manifest.production_baseline}.txt"
+        )
     return loaded

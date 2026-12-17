@@ -1,0 +1,677 @@
+{
+  "mode": "offline replay of captured v2 completion, no network",
+  "fixture": "tests/fixtures/pir_evidence_v2.json",
+  "config": "experiments/configs/m5_recovery_diagnostic_v1.json",
+  "analysis_included": true,
+  "observed_candidates": [
+    {
+      "candidate": [
+        "contrastive_prompting",
+        "least_to_most",
+        "meta_prompting",
+        "chain_of_verification"
+      ],
+      "calls": [
+        8,
+        14
+      ],
+      "tokens": [
+        3400,
+        11000
+      ],
+      "feasible": false,
+      "stages": [
+        {
+          "stage_id": "meta_scaffold",
+          "name": "Construct Task-Specific Prompt Scaffolding",
+          "technique_id": "meta_prompting",
+          "purpose": "Synthesize structured prompt scaffolding preserving all mandatory PIR constraints.",
+          "depends_on": [],
+          "shared_with_techniques": [],
+          "estimated_calls_min": 1,
+          "estimated_calls_max": 1,
+          "estimated_tokens_min": 450,
+          "estimated_tokens_max": 1300,
+          "executed": false
+        },
+        {
+          "stage_id": "decompose_subproblems",
+          "name": "Sequential Subproblem Decomposition & Solve",
+          "technique_id": "least_to_most",
+          "purpose": "Decompose into ordered subproblems and solve sequentially.",
+          "depends_on": [
+            "meta_scaffold"
+          ],
+          "shared_with_techniques": [
+            "contrastive_prompting"
+          ],
+          "estimated_calls_min": 3,
+          "estimated_calls_max": 6,
+          "estimated_tokens_min": 1050,
+          "estimated_tokens_max": 4100,
+          "executed": false
+        },
+        {
+          "stage_id": "verify_and_revise",
+          "name": "Chain-of-Verification Check & Revision",
+          "technique_id": "chain_of_verification",
+          "purpose": "Run verification questions via internal model checking and revise unsupported claims.",
+          "depends_on": [
+            "decompose_subproblems"
+          ],
+          "shared_with_techniques": [],
+          "estimated_calls_min": 3,
+          "estimated_calls_max": 6,
+          "estimated_tokens_min": 1000,
+          "estimated_tokens_max": 3400,
+          "executed": false
+        }
+      ]
+    },
+    {
+      "candidate": [
+        "contrastive_prompting",
+        "least_to_most",
+        "chain_of_verification"
+      ],
+      "calls": [
+        7,
+        13
+      ],
+      "tokens": [
+        2950,
+        9700
+      ],
+      "feasible": false,
+      "stages": [
+        {
+          "stage_id": "decompose_subproblems",
+          "name": "Sequential Subproblem Decomposition & Solve",
+          "technique_id": "least_to_most",
+          "purpose": "Decompose into ordered subproblems and solve sequentially.",
+          "depends_on": [],
+          "shared_with_techniques": [
+            "contrastive_prompting"
+          ],
+          "estimated_calls_min": 3,
+          "estimated_calls_max": 6,
+          "estimated_tokens_min": 1050,
+          "estimated_tokens_max": 4100,
+          "executed": false
+        },
+        {
+          "stage_id": "verify_and_revise",
+          "name": "Chain-of-Verification Check & Revision",
+          "technique_id": "chain_of_verification",
+          "purpose": "Run verification questions via internal model checking and revise unsupported claims.",
+          "depends_on": [
+            "decompose_subproblems"
+          ],
+          "shared_with_techniques": [],
+          "estimated_calls_min": 3,
+          "estimated_calls_max": 6,
+          "estimated_tokens_min": 1000,
+          "estimated_tokens_max": 3400,
+          "executed": false
+        }
+      ]
+    }
+  ],
+  "strategy": {
+    "schema_version": "1.0",
+    "router_version": "strategy-router-v1",
+    "pir_reference": {
+      "schema_version": "1.0",
+      "task_category": "analysis",
+      "original_instruction_sha256": "78ae09ac24d4e34d"
+    },
+    "extracted_features": {
+      "task_category": "analysis",
+      "task_complexity": "simple",
+      "has_primary_objective": true,
+      "objective_count": 1,
+      "objective_relationships": "single",
+      "sequential_dependencies": {
+        "value": "yes",
+        "source": "explicit",
+        "evidence": [
+          "5 ordered instructions"
+        ]
+      },
+      "decomposability": {
+        "value": "yes",
+        "source": "explicit",
+        "evidence": [
+          "instructions_count=5",
+          "mandatory_constraints=6"
+        ]
+      },
+      "reasoning_requirements": {
+        "value": "no",
+        "source": "none",
+        "evidence": []
+      },
+      "creativity_requirements": {
+        "value": "no",
+        "source": "none",
+        "evidence": []
+      },
+      "evidence_requirements": {
+        "value": "no",
+        "source": "none",
+        "evidence": []
+      },
+      "external_knowledge_requirements": {
+        "value": "no",
+        "source": "none",
+        "evidence": []
+      },
+      "structured_output_requirements": {
+        "value": "yes",
+        "source": "explicit",
+        "evidence": [
+          "raw JSON object",
+          "numeric total_eur",
+          "zero markdown fences"
+        ]
+      },
+      "verification_requirements": {
+        "value": "yes",
+        "source": "inferred",
+        "evidence": [
+          "Validate that the output parses as JSON",
+          "Check that total_eur is a number",
+          "Check that the output does not contain markdown fence characters"
+        ]
+      },
+      "verification_is_mandatory": true,
+      "external_verification_required": false,
+      "objective_answer_comparability": {
+        "value": "yes",
+        "source": "explicit",
+        "evidence": [
+          "Extract vendor_name, invoice_number, and total_eur as a raw JSON object with numeric total_eur and zero markdown fences from the billing notice: 'Northwind Freight issued invoice INV-4092 for 1280 EUR payable net 30.'"
+        ]
+      },
+      "available_examples": {
+        "value": "no",
+        "source": "none",
+        "evidence": []
+      },
+      "has_negative_constraints": false,
+      "mandatory_constraints": [
+        "raw JSON object",
+        "numeric total_eur",
+        "zero markdown fences",
+        "raw JSON object",
+        "numeric total_eur",
+        "zero markdown fences"
+      ],
+      "preference_constraints": [],
+      "mandatory_constraint_count": 6,
+      "preference_constraint_count": 0,
+      "blocking_ambiguities": [],
+      "non_blocking_ambiguities": [],
+      "contradictions": [],
+      "execution_budget_items": [],
+      "has_explicit_budget_preference": false,
+      "required_capabilities": [],
+      "mandatory_required_capabilities": [],
+      "available_capabilities": [],
+      "unmet_required_capabilities": [],
+      "missing_mandatory_inputs": []
+    },
+    "routing_status": "INFEASIBLE",
+    "selected_techniques": [],
+    "excluded_techniques": [
+      {
+        "technique_id": "direct_prompting",
+        "status": "not_applicable",
+        "reasons": [
+          "decomposable_task",
+          "mandatory_verification"
+        ]
+      },
+      {
+        "technique_id": "meta_prompting",
+        "status": "applicable",
+        "reasons": [
+          "Pruned optional enhancement to stay within configured execution budget."
+        ]
+      },
+      {
+        "technique_id": "dynamic_few_shot",
+        "status": "blocked_prerequisite",
+        "reasons": [
+          "Relevant available examples in PIR context/inputs"
+        ]
+      },
+      {
+        "technique_id": "contrastive_prompting",
+        "status": "applicable",
+        "reasons": [
+          "Explicit negative constraints or strict format boundaries benefit from contrasting compliant versus non-compliant output patterns."
+        ]
+      },
+      {
+        "technique_id": "least_to_most",
+        "status": "applicable",
+        "reasons": [
+          "Task decomposes into sequentially dependent subproblems where intermediate outputs feed later stages."
+        ]
+      },
+      {
+        "technique_id": "plan_and_solve",
+        "status": "applicable",
+        "reasons": [
+          "Excluded to avoid redundant decomposition alongside Least-to-Most."
+        ]
+      },
+      {
+        "technique_id": "self_consistency",
+        "status": "not_applicable",
+        "reasons": [
+          "requires_comparable_reasoning_task"
+        ]
+      },
+      {
+        "technique_id": "chain_of_verification",
+        "status": "applicable",
+        "reasons": [
+          "Verification applicable via internal_model_checking: checks explicit constraints, claims, or evidence criteria."
+        ]
+      },
+      {
+        "technique_id": "self_refine",
+        "status": "applicable",
+        "reasons": [
+          "Actionable constraints or quality criteria enable bounded iterative critique and refinement (up to 1 iterations; 1 feedback + 1 refine call per iteration)."
+        ]
+      }
+    ],
+    "applicability_results": [
+      {
+        "technique_id": "direct_prompting",
+        "status": "not_applicable",
+        "supporting_features": [],
+        "matched_conditions": [],
+        "unmet_prerequisites": [],
+        "exclusion_reasons": [
+          "decomposable_task",
+          "mandatory_verification"
+        ],
+        "rule_rationale": "Direct prompting alone is insufficient because task exhibits decomposable_task, mandatory_verification.",
+        "estimated_calls_min": 1,
+        "estimated_calls_max": 1,
+        "estimated_token_overhead_min": 0,
+        "estimated_token_overhead_max": 200
+      },
+      {
+        "technique_id": "meta_prompting",
+        "status": "applicable",
+        "supporting_features": [
+          "mandatory_constraints=6"
+        ],
+        "matched_conditions": [
+          "task_specific_instruction_scaffolding"
+        ],
+        "unmet_prerequisites": [],
+        "exclusion_reasons": [],
+        "rule_rationale": "Task combines multiple constraints, complexity, or structured creative specifications where tailored prompt scaffolding preserves requirements.",
+        "estimated_calls_min": 2,
+        "estimated_calls_max": 2,
+        "estimated_token_overhead_min": 450,
+        "estimated_token_overhead_max": 1300
+      },
+      {
+        "technique_id": "dynamic_few_shot",
+        "status": "blocked_prerequisite",
+        "supporting_features": [],
+        "matched_conditions": [],
+        "unmet_prerequisites": [
+          "Relevant available examples in PIR context/inputs"
+        ],
+        "exclusion_reasons": [],
+        "rule_rationale": "No demonstration examples were supplied in available_context or provided inputs; router refuses to assume an external example store.",
+        "estimated_calls_min": 0,
+        "estimated_calls_max": 0,
+        "estimated_token_overhead_min": 0,
+        "estimated_token_overhead_max": 0
+      },
+      {
+        "technique_id": "contrastive_prompting",
+        "status": "applicable",
+        "supporting_features": [
+          "structured_output_boundary",
+          "strict_constraints=6"
+        ],
+        "matched_conditions": [
+          "valid_vs_invalid_output_distinction"
+        ],
+        "unmet_prerequisites": [],
+        "exclusion_reasons": [],
+        "rule_rationale": "Explicit negative constraints or strict format boundaries benefit from contrasting compliant versus non-compliant output patterns.",
+        "estimated_calls_min": 0,
+        "estimated_calls_max": 0,
+        "estimated_token_overhead_min": 150,
+        "estimated_token_overhead_max": 500
+      },
+      {
+        "technique_id": "least_to_most",
+        "status": "applicable",
+        "supporting_features": [
+          "instructions_count=5",
+          "mandatory_constraints=6",
+          "5 ordered instructions"
+        ],
+        "matched_conditions": [
+          "decomposable_with_dependent_subproblems"
+        ],
+        "unmet_prerequisites": [],
+        "exclusion_reasons": [],
+        "rule_rationale": "Task decomposes into sequentially dependent subproblems where intermediate outputs feed later stages.",
+        "estimated_calls_min": 3,
+        "estimated_calls_max": 6,
+        "estimated_token_overhead_min": 900,
+        "estimated_token_overhead_max": 3600
+      },
+      {
+        "technique_id": "plan_and_solve",
+        "status": "applicable",
+        "supporting_features": [
+          "instructions_count=5",
+          "mandatory_constraints=6",
+          "sequential_dependencies",
+          "task_category=analysis"
+        ],
+        "matched_conditions": [
+          "decomposable_reasoning_or_planning"
+        ],
+        "unmet_prerequisites": [],
+        "exclusion_reasons": [],
+        "rule_rationale": "Explicit planning before execution organizes variables, steps, and constraints for analytical or engineering tasks.",
+        "estimated_calls_min": 2,
+        "estimated_calls_max": 2,
+        "estimated_token_overhead_min": 600,
+        "estimated_token_overhead_max": 1800
+      },
+      {
+        "technique_id": "self_consistency",
+        "status": "not_applicable",
+        "supporting_features": [],
+        "matched_conditions": [],
+        "unmet_prerequisites": [],
+        "exclusion_reasons": [
+          "requires_comparable_reasoning_task"
+        ],
+        "rule_rationale": "Task lacks both analytical reasoning requirements and objectively comparable candidate outputs.",
+        "estimated_calls_min": 0,
+        "estimated_calls_max": 0,
+        "estimated_token_overhead_min": 0,
+        "estimated_token_overhead_max": 0
+      },
+      {
+        "technique_id": "chain_of_verification",
+        "status": "applicable",
+        "supporting_features": [
+          "Validate that the output parses as JSON",
+          "Check that total_eur is a number",
+          "Check that the output does not contain markdown fence characters"
+        ],
+        "matched_conditions": [
+          "internal_model_checking"
+        ],
+        "unmet_prerequisites": [],
+        "exclusion_reasons": [],
+        "rule_rationale": "Verification applicable via internal_model_checking: checks explicit constraints, claims, or evidence criteria.",
+        "estimated_calls_min": 4,
+        "estimated_calls_max": 7,
+        "estimated_token_overhead_min": 1400,
+        "estimated_token_overhead_max": 4500
+      },
+      {
+        "technique_id": "self_refine",
+        "status": "applicable",
+        "supporting_features": [
+          "verification_criteria",
+          "structured_output_criteria",
+          "mandatory_constraints=6"
+        ],
+        "matched_conditions": [
+          "actionable_feedback_and_bounded_iterations"
+        ],
+        "unmet_prerequisites": [],
+        "exclusion_reasons": [],
+        "rule_rationale": "Actionable constraints or quality criteria enable bounded iterative critique and refinement (up to 1 iterations; 1 feedback + 1 refine call per iteration).",
+        "estimated_calls_min": 2,
+        "estimated_calls_max": 3,
+        "estimated_token_overhead_min": 800,
+        "estimated_token_overhead_max": 3600
+      }
+    ],
+    "selection_rationale": [
+      "Explicit negative constraints or strict format boundaries benefit from contrasting compliant versus non-compliant output patterns.",
+      "Task decomposes into sequentially dependent subproblems where intermediate outputs feed later stages.",
+      "Task combines multiple constraints, complexity, or structured creative specifications where tailored prompt scaffolding preserves requirements.",
+      "Verification applicable via internal_model_checking: checks explicit constraints, claims, or evidence criteria."
+    ],
+    "required_capabilities": [],
+    "proposed_stages": [],
+    "stage_dependencies": {},
+    "expected_model_call_range": [
+      7,
+      13
+    ],
+    "estimated_token_overhead": [
+      2950,
+      9700
+    ],
+    "execution_budget": {
+      "max_model_calls": 5,
+      "max_estimated_tokens": 16000,
+      "max_refinement_iterations": 1,
+      "max_candidate_generations": 3,
+      "max_execution_stages": 6,
+      "available_capabilities": [],
+      "include_analysis_in_budget": true
+    },
+    "analysis_included_in_budget": true,
+    "budget_feasible": false,
+    "clarification_required": false,
+    "clarification_questions": [],
+    "unmet_prerequisites": [
+      "Minimum mandatory strategy requires 7..13 calls, 2950..9700 tokens, and 2 stages, exceeding budget (max_calls=5, max_tokens=16000, max_stages=6)."
+    ],
+    "infeasibility_reasons": [
+      "Minimum mandatory strategy requires 7..13 calls, 2950..9700 tokens, and 2 stages, exceeding budget (max_calls=5, max_tokens=16000, max_stages=6)."
+    ],
+    "limitations": [
+      "Milestone 2 produces a deterministic proposed strategy plan only; multi-technique compiled execution remains Milestone 4.",
+      "Individual techniques are implemented in promptcompiler.engine for single-technique execution without public REST execution.",
+      "Call and token ranges are static planning estimates aligned with Milestone 3 stage counts rather than runtime provider guarantees.",
+      "Budget includes 1 Milestone-1 PIR analysis call."
+    ]
+  },
+  "compilation_status": "INFEASIBLE",
+  "compiled_stages": 0,
+  "compiler_reasons": [
+    "Minimum mandatory strategy requires 7..13 calls, 2950..9700 tokens, and 2 stages, exceeding budget (max_calls=5, max_tokens=16000, max_stages=6)."
+  ],
+  "execution_status": "INFEASIBLE",
+  "validation_probes": {
+    "valid": {
+      "output": "{\"vendor_name\": \"Northwind Freight\", \"invoice_number\": \"INV-4092\", \"total_eur\": 1280}",
+      "passed": true,
+      "failed": [],
+      "benchmark_rules_failed": []
+    },
+    "malformed": {
+      "output": "{",
+      "passed": false,
+      "failed": [
+        "Expected JSON output, got JSONDecodeError: Expecting property name enclosed in double quotes",
+        "JSON object expected for field validation."
+      ],
+      "benchmark_rules_failed": [
+        "json-valid",
+        "required-keys",
+        "exact-fields"
+      ]
+    },
+    "missing_key": {
+      "output": "{\"total_eur\": 1280}",
+      "passed": false,
+      "failed": [
+        "Missing expected JSON fields: ['vendor_name', 'invoice_number']"
+      ],
+      "benchmark_rules_failed": [
+        "required-keys",
+        "exact-fields"
+      ]
+    },
+    "string_amount": {
+      "output": "{\"vendor_name\": \"Northwind Freight\", \"invoice_number\": \"INV-4092\", \"total_eur\": \"1280\"}",
+      "passed": true,
+      "failed": [],
+      "benchmark_rules_failed": []
+    },
+    "boolean_amount": {
+      "output": "{\"vendor_name\": \"Northwind Freight\", \"invoice_number\": \"INV-4092\", \"total_eur\": true}",
+      "passed": true,
+      "failed": [],
+      "benchmark_rules_failed": [
+        "exact-fields"
+      ]
+    },
+    "wrapped_fences": {
+      "output": "```json\n{\"vendor_name\": \"Northwind Freight\", \"invoice_number\": \"INV-4092\", \"total_eur\": 1280}\n```",
+      "passed": false,
+      "failed": [
+        "Expected JSON output, got JSONDecodeError: Expecting value",
+        "JSON object expected for field validation."
+      ],
+      "benchmark_rules_failed": [
+        "json-valid",
+        "no-markdown-fence",
+        "required-keys",
+        "exact-fields"
+      ]
+    },
+    "embedded_fences": {
+      "output": "{\"vendor_name\": \"```\", \"invoice_number\": \"INV-4092\", \"total_eur\": 1280}",
+      "passed": true,
+      "failed": [],
+      "benchmark_rules_failed": [
+        "no-markdown-fence",
+        "exact-fields"
+      ]
+    },
+    "wrong_value": {
+      "output": "{\"vendor_name\": \"Northwind Freight\", \"invoice_number\": \"INV-4092\", \"total_eur\": 999}",
+      "passed": true,
+      "failed": [],
+      "benchmark_rules_failed": [
+        "exact-fields"
+      ]
+    },
+    "extra_key": {
+      "output": "{\"vendor_name\": \"Northwind Freight\", \"invoice_number\": \"INV-4092\", \"total_eur\": 1280, \"extra\": 1}",
+      "passed": true,
+      "failed": [],
+      "benchmark_rules_failed": []
+    },
+    "nonfinite": {
+      "output": "{\"vendor_name\": \"Northwind Freight\", \"invoice_number\": \"INV-4092\", \"total_eur\": NaN}",
+      "passed": true,
+      "failed": [],
+      "benchmark_rules_failed": [
+        "exact-fields"
+      ]
+    }
+  },
+  "prompt_version": "analyzer-v2",
+  "prompt_sha256": "5f02eecf9ce99e2447337ba6dd61dd43cbe3ba4817bad65744fcb7048397e38b",
+  "system_sha256": "267284218144d97976c6b87094db2763e6c4c4a2d8ec4a41dac79760e2710182",
+  "reported_analysis_usage": {
+    "prompt_tokens": 1878,
+    "completion_tokens": 1667,
+    "total_tokens": 3545
+  },
+  "attempts_simulated": 1,
+  "feature_probes": {
+    "as_captured": {
+      "complexity": "simple",
+      "mandatory_constraints": 6,
+      "sequential": "yes",
+      "decomposable": "yes",
+      "verification_mandatory": true,
+      "routing": "INFEASIBLE",
+      "calls": [
+        7,
+        13
+      ]
+    },
+    "one_instruction": {
+      "complexity": "simple",
+      "mandatory_constraints": 6,
+      "sequential": "no",
+      "decomposable": "yes",
+      "verification_mandatory": true,
+      "routing": "INFEASIBLE",
+      "calls": [
+        6,
+        9
+      ]
+    },
+    "omit_duplicate_output_list": {
+      "complexity": "simple",
+      "mandatory_constraints": 3,
+      "sequential": "yes",
+      "decomposable": "yes",
+      "verification_mandatory": true,
+      "routing": "INFEASIBLE",
+      "calls": [
+        7,
+        13
+      ]
+    },
+    "one_instruction_and_no_duplicate_list": {
+      "complexity": "simple",
+      "mandatory_constraints": 3,
+      "sequential": "no",
+      "decomposable": "no",
+      "verification_mandatory": true,
+      "routing": "INFEASIBLE",
+      "calls": [
+        5,
+        8
+      ]
+    },
+    "without_success_criteria": {
+      "complexity": "simple",
+      "mandatory_constraints": 6,
+      "sequential": "yes",
+      "decomposable": "yes",
+      "verification_mandatory": true,
+      "routing": "INFEASIBLE",
+      "calls": [
+        7,
+        13
+      ]
+    },
+    "without_verification_list": {
+      "complexity": "simple",
+      "mandatory_constraints": 6,
+      "sequential": "yes",
+      "decomposable": "yes",
+      "verification_mandatory": false,
+      "routing": "INFEASIBLE",
+      "calls": [
+        4,
+        7
+      ]
+    }
+  },
+  "feature_probe_note": "Isolated changes to in-memory copies only. Revalidated with the same schema and routed under the original limits. No altered PIR was executed.",
+  "validation_probe_note": "passed refers to the runtime deterministic output validator. benchmark_rules_failed is a separate evaluation against the case-specific reference rules."
+}

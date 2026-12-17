@@ -1,0 +1,42 @@
+{
+  "config_version": "1.0",
+  "experiment_id": "m5-recovery-diagnostic-v1",
+  "description": "Minimal 1-case (m5-dev-02) P1 recovery diagnostic with stage-specific output limits, 30s spacing, zero retries, 5-attempt cap, 12k token cap, and immediate stop on first 429.",
+  "split": "dev",
+  "case_ids": [
+    "m5-dev-02"
+  ],
+  "modes": [
+    "P1"
+  ],
+  "model": "qwen/qwen3.8-27b",
+  "response_format": "json_object",
+  "temperature": 0.0,
+  "sc_temperature": 0.2,
+  "top_p": null,
+  "max_output_tokens": 600,
+  "stage_output_limits": {
+    "pir_analysis": 2048,
+    "structured_intermediate": 1536,
+    "verification_answer": 512,
+    "feedback": 768,
+    "final_answer": 600
+  },
+  "request_timeout_seconds": 30.0,
+  "retries": 0,
+  "seed": 42,
+  "max_candidate_generations": 3,
+  "max_subproblems": 2,
+  "max_refinement_iterations": 1,
+  "max_verification_questions": 2,
+  "per_run_max_calls_p1": 5,
+  "disable_parallel_stages": true,
+  "global_budget": {
+    "max_attempts": 5,
+    "max_cumulative_tokens": 12000,
+    "max_runtime_seconds": 600.0,
+    "min_spacing_seconds": 30.0,
+    "max_consecutive_rate_limits": 1,
+    "respect_retry_after_on_wait": true
+  }
+}

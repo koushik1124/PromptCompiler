@@ -79,7 +79,7 @@ def evaluate_direct_prompting(
     multi_stage_triggers: list[str] = []
     if features.decomposability.value == "yes":
         multi_stage_triggers.append("decomposable_task")
-    if features.verification_is_mandatory:
+    if features.model_verification_required or features.unresolved_verification:
         multi_stage_triggers.append("mandatory_verification")
     if features.evidence_requirements.value == "yes":
         multi_stage_triggers.append("evidence_requirements")
@@ -502,7 +502,15 @@ def evaluate_chain_of_verification(
     defn: TechniqueDefinition,
 ) -> TechniqueApplicability:
     if (
-        features.verification_requirements.value != "yes"
+        not features.model_verification_required
+        and not any(
+            o.mechanism in ("semantic", "external")
+            for o in features.verification_obligations
+        )
+        and (
+            features.verification_requirements.value != "yes"
+            or bool(features.verification_obligations)
+        )
         and features.evidence_requirements.value != "yes"
     ):
         return TechniqueApplicability(
@@ -512,9 +520,7 @@ def evaluate_chain_of_verification(
             matched_conditions=(),
             unmet_prerequisites=(),
             exclusion_reasons=("no_verifiable_claims_or_verification_criteria",),
-            rule_rationale=(
-                "Task has no explicit or inferred verification or evidence requirements."
-            ),
+            rule_rationale=("No verification obligation requires model checking."),
             estimated_calls_min=0,
             estimated_calls_max=0,
             estimated_token_overhead_min=0,

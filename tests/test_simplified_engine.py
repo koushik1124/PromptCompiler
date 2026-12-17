@@ -1,5 +1,6 @@
 """Essential tests for the simplified PromptCompiler engineer and run workflow."""
 
+import asyncio
 import json
 
 import httpx
@@ -143,13 +144,20 @@ async def test_representative_prompt_engineering_paths_without_live_calls() -> N
     assert plan.engineered_prompt is not None
     assert "Plan-and-Solve" in plan.engineered_prompt
 
-    # 8. Ambiguous / contradictory prompts trigger clarification without inventing context
-    ambig = await engineer_prompt(
+    # 8. Optional vs blocking clarification: missing attachable artifact uses placeholder; vague/contradictory blocks
+    debug_placeholder = await engineer_prompt(
         EngineerRequest(prompt="Debug the attached Python script.")
     )
-    assert ambig.detected_intent.clarification_required is True
-    assert ambig.engineered_prompt is None
-    assert ambig.detected_intent.clarification_questions
+    assert debug_placeholder.detected_intent.clarification_required is False
+    assert debug_placeholder.optional_clarifications
+    assert debug_placeholder.engineered_prompt is not None
+    assert "[PASTE PYTHON SCRIPT HERE]" in debug_placeholder.engineered_prompt
+
+    vague = await engineer_prompt(EngineerRequest(prompt="Fix this"))
+    assert vague.detected_intent.clarification_required is True
+    assert vague.engineered_prompt is None
+    assert vague.construction_source == "skipped"
+    assert vague.detected_intent.clarification_questions
 
     contradict = analyze_lightweight(
         "Write a summary using at most 15 words and at least 80 words."
@@ -477,13 +485,15 @@ async def test_llm_assisted_lightweight_analysis_and_construction(
     expected_tech: TechniqueId,
     expected_marker: str,
 ) -> None:
-    fake = FakeProvider(
-        Completion(
-            llm_json,
-            Usage(prompt_tokens=120, completion_tokens=85),
-            finish_reason="stop",
+    dispatcher = {
+        "Prompt Engineering compiler": (
+            f"[LLM Engineered ({expected_tech.value})]\n"
+            f"Task: {prompt}\n"
+            f"Context: {', '.join(context) if context else 'None'}\n"
+            f"Marker: {expected_marker}"
         )
-    )
+    }
+    fake = _DispatchProvider(dispatcher=dispatcher, default_text=llm_json)
     app = create_app(fake)
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url="http://local"
@@ -497,17 +507,35 @@ async def test_llm_assisted_lightweight_analysis_and_construction(
             },
         )
     assert resp.status_code == 200, name
-    assert len(fake.calls) == 1  # Exactly one LLM call for lightweight intent analysis
-    assert "Extraction" not in fake.calls[0][0]
     parsed = EngineerResponse.model_validate_json(resp.content)
     assert parsed.original_prompt == prompt
     assert parsed.detected_intent.available_context == context
     assert parsed.detected_intent.analysis_source == "llm_analyzer"
+    assert parsed.analysis_source == "llm_analyzer"
     assert expected_tech in parsed.selected_techniques
     assert parsed.engineered_prompt is not None
     assert expected_marker in parsed.engineered_prompt
     for ctx_item in context:
         assert ctx_item in parsed.engineered_prompt
+    assert "Extraction" not in fake.calls[0][0]
+    if expected_tech == TechniqueId.DIRECT_PROMPTING:
+        # Simple translation skips Call 2 (only 1 analysis call total)
+        assert len(fake.calls) == 1
+        assert parsed.construction_source == "skipped"
+        assert parsed.engineering_usage.analysis_calls == 1
+        assert parsed.engineering_usage.construction_calls == 0
+        assert parsed.engineering_usage.total_calls == 1
+    else:
+        # Multi-stage / non-trivial prompt performs Call 1 analysis + Call 2 prompt construction
+        assert len(fake.calls) == 2
+        assert parsed.construction_source == "llm_constructor"
+        assert parsed.engineering_usage.analysis_calls == 1
+        assert parsed.engineering_usage.construction_calls == 1
+        assert parsed.engineering_usage.total_calls == 2
+        assert (
+            "NEVER answer, solve, debug, translate, write code for, or execute"
+            in fake.calls[1][0]
+        )
 
 
 @pytest.mark.parametrize(
@@ -558,3 +586,494 @@ async def test_llm_analysis_exception_redacts_secrets_in_logs_and_limitations(
     assert "gsk_super_secret_123" not in caplog.text
     assert "gsk_super_secret_123" not in " ".join(res.limitations)
     assert "[REDACTED]" in caplog.text
+    assert res.construction_source == "deterministic_fallback"
+
+
+async def test_intelligent_prompt_construction_and_selection_improvements(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    # 1. Clear creative video ad without camera specs -> SELF_REFINE even if already_clear_and_effective=True
+    video_res = await engineer_prompt(
+        EngineerRequest(prompt="Create a cinematic advertisement for a sports car.")
+    )
+    assert video_res.task_category == Category.VIDEO
+    assert video_res.detected_intent.clarification_required is False
+    assert video_res.optional_clarifications
+    assert video_res.selected_techniques == (TechniqueId.SELF_REFINE,)
+    assert video_res.engineered_prompt is not None
+    assert "Refinement Checklist" in video_res.engineered_prompt
+    assert (
+        video_res.execution_strategy and video_res.execution_strategy.executed is False
+    )
+
+    # Same rule holds when LLM analyzer marks already_clear_and_effective=True on a creative video task
+    video_llm_intent = json.dumps(
+        {
+            "primary_objective": "Create a cinematic advertisement for a sports car.",
+            "task_category": "creative_video",
+            "task_complexity": "simple",
+            "expected_output": "Cinematic advertisement brief/script",
+            "essential_constraints": [],
+            "missing_information": [],
+            "clarification_questions": [],
+            "optional_clarifications": [
+                "Camera models and shot durations are open creative choices."
+            ],
+            "clarification_required": False,
+            "characteristics": {
+                "multi_step_reasoning": False,
+                "sequential_dependencies": False,
+                "structured_output": False,
+                "creative_generation": True,
+                "has_negative_constraints": False,
+                "has_examples": False,
+                "needs_verification": False,
+                "needs_external_facts": False,
+                "already_clear_and_effective": True,
+            },
+        }
+    )
+    video_prov = _DispatchProvider(
+        dispatcher={
+            "Prompt Engineering compiler": (
+                "Creative Brief: Create a cinematic advertisement for a sports car.\n"
+                "Refinement Checklist: Check visual pacing, lighting contrast, and sound cues."
+            )
+        },
+        default_text=video_llm_intent,
+    )
+    video_assisted = await engineer_prompt(
+        EngineerRequest(
+            prompt="Create a cinematic advertisement for a sports car.",
+            use_llm_analysis=True,
+        ),
+        provider=video_prov,
+    )
+    assert video_assisted.selected_techniques == (TechniqueId.SELF_REFINE,)
+    assert video_assisted.construction_source == "llm_constructor"
+    assert video_assisted.engineering_usage.total_calls == 2
+
+    # 2. Backend architecture with unspecified stack -> SOFTWARE + PLAN_AND_SOLVE + optional clarifications, NOT external_facts
+    arch = await engineer_prompt(
+        EngineerRequest(
+            prompt="Design a backend that handles thousands of requests during database outages."
+        )
+    )
+    assert arch.task_category == Category.SOFTWARE
+    assert arch.detected_intent.clarification_required is False
+    assert arch.detected_intent.characteristics.needs_external_facts is False
+    assert arch.optional_clarifications
+    assert TechniqueId.PLAN_AND_SOLVE in arch.selected_techniques
+    assert (
+        "architecture"
+        in arch.selection_reasons[TechniqueId.PLAN_AND_SOLVE.value].lower()
+    )
+    assert arch.engineered_prompt is not None
+    assert "Plan-and-Solve" in arch.engineered_prompt
+
+    # 3. Relevant few-shot selection excludes unrelated same-format ticket-classification example
+    extract = await engineer_prompt(
+        EngineerRequest(
+            prompt="Extract vendor and total_eur as raw JSON with zero markdown fences.",
+            context=("Invoice INV-42 total 150 EUR.",),
+        )
+    )
+    assert extract.engineered_prompt is not None
+    assert "Purchased Notebook" in extract.engineered_prompt
+    assert "Password reset link" not in extract.engineered_prompt
+
+    # 4. Least-to-Most does NOT naively split ordinary multi-clause sentences into subproblems
+    plain_multi = await engineer_prompt(
+        EngineerRequest(
+            prompt="Write clearly, keep it concise, and deliver final notes."
+        )
+    )
+    assert TechniqueId.LEAST_TO_MOST not in plain_multi.selected_techniques
+
+    # 5. Call 2 prompt construction explicit fallback preserves constraints & logs safely
+    caplog.set_level("WARNING")
+    math_intent = json.dumps(
+        {
+            "primary_objective": "First compute the subtotal for 3 items at $45 each, then apply a 12% discount to calculate the total.",
+            "task_category": "analysis",
+            "task_complexity": "complex",
+            "expected_output": "Final total dollar amount",
+            "essential_constraints": ["Show intermediate subtotal"],
+            "missing_information": [],
+            "clarification_questions": [],
+            "optional_clarifications": [],
+            "clarification_required": False,
+            "characteristics": {
+                "multi_step_reasoning": True,
+                "sequential_dependencies": True,
+                "structured_output": False,
+                "creative_generation": False,
+                "has_negative_constraints": False,
+                "has_examples": False,
+                "needs_verification": False,
+                "needs_external_facts": False,
+                "already_clear_and_effective": False,
+            },
+        }
+    )
+    # Provider returns valid Call 1 intent JSON, then exposed private reasoning for Call 2 -> triggers deterministic_fallback
+    fallback_c2_prov = _DispatchProvider(
+        dispatcher={
+            "Prompt Engineering compiler": "<think>internal hidden reasoning</think>\nFinal draft prompt"
+        },
+        default_text=math_intent,
+    )
+    c2_fb = await engineer_prompt(
+        EngineerRequest(
+            prompt="First compute the subtotal for 3 items at $45 each, then apply a 12% discount to calculate the total.",
+            use_llm_analysis=True,
+        ),
+        provider=fallback_c2_prov,
+    )
+    assert c2_fb.analysis_source == "llm_analyzer"
+    assert c2_fb.construction_source == "deterministic_fallback"
+    assert c2_fb.engineering_usage.analysis_calls == 1
+    assert c2_fb.engineering_usage.construction_calls == 1
+    assert c2_fb.engineered_prompt is not None
+    assert "Show intermediate subtotal" in c2_fb.engineered_prompt
+    assert any("construction failed" in lim.lower() for lim in c2_fb.limitations)
+
+    # 6. /api/v1/run (execute_engineered_run) with pre-built engineered_prompt avoids repeating LLM analysis
+    run_prov = _DispatchProvider(
+        dispatcher={
+            "ordered_steps": json.dumps(
+                {
+                    "variables_and_inputs": [
+                        "High read/write traffic",
+                        "Database outage tolerance",
+                    ],
+                    "ordered_steps": [
+                        "Use circuit breakers and read replicas",
+                        "Serve cached fallback data with idempotent write queues",
+                    ],
+                    "constraint_checks": ["No single database point of failure"],
+                }
+            )
+        },
+        default_text="Architecture Plan: Deploy circuit breakers, read-replica failover, and asynchronous write buffering.",
+    )
+    run_res = await execute_engineered_run(
+        RunRequest(
+            prompt=arch.original_prompt,
+            engineered_prompt=arch.engineered_prompt,
+            selected_techniques=arch.selected_techniques,
+            detected_intent=arch.detected_intent,
+            use_llm_analysis=True,
+        ),
+        run_prov,
+    )
+    assert run_res.execution_status == "completed"
+    assert run_res.engineering_usage.total_calls == 0
+    assert (
+        run_res.provider_calls == 2
+    )  # Plan-and-Solve: plan + solve only (no re-analysis)
+
+    # Also verify single-prompt Run directly executes provided engineered_prompt with 1 downstream call and 0 analysis calls
+    direct_run_prov = FakeProvider(
+        Completion(
+            "Placeholder script ready.",
+            Usage(prompt_tokens=20, completion_tokens=5, total_tokens=25),
+            finish_reason="stop",
+        )
+    )
+    direct_run = await execute_engineered_run(
+        RunRequest(
+            prompt="Debug the attached Python script.",
+            engineered_prompt="Custom engineered debugging prompt [PASTE PYTHON SCRIPT HERE]",
+            use_llm_analysis=True,
+        ),
+        direct_run_prov,
+    )
+    assert direct_run.execution_status == "completed"
+    assert direct_run.engineering_usage.total_calls == 0
+    assert direct_run.provider_calls == 1
+    assert "Custom engineered debugging prompt" in direct_run_prov.calls[0][1]
+
+
+async def test_engineer_timing_and_separate_token_accounting() -> None:
+    # 1. Offline deterministic mode records zero provider time and local timings
+    offline = await engineer_prompt(
+        EngineerRequest(prompt="Translate 'Hello world' into French.")
+    )
+    assert offline.timings.provider_request_seconds == 0.0
+    assert offline.timings.analysis_provider_seconds == 0.0
+    assert offline.timings.construction_provider_seconds == 0.0
+    assert offline.timings.total_request_seconds >= 0.0
+    assert offline.engineering_usage.analysis_prompt_tokens is None
+    assert offline.engineering_usage.construction_prompt_tokens is None
+
+    # 2. Assisted 2-call endpoint reports distinct stage timings and separate analysis vs construction tokens
+    class _TimedTwoCallProvider(FakeProvider):
+        def __init__(self) -> None:
+            super().__init__(Completion("unused"))
+            self.seq = 0
+
+        async def complete(
+            self,
+            system: str,
+            user: str,
+            schema: dict[str, object],
+            *,
+            options: GenerationOptions | None = None,
+        ) -> Completion:
+            self.seq += 1
+            self.calls.append((system, user, schema))
+            await asyncio.sleep(0.02 if self.seq == 1 else 0.03)
+            if self.seq == 1:
+                return Completion(
+                    json.dumps(
+                        {
+                            "primary_objective": "Design a resilient backend service during database outages.",
+                            "task_category": "software_engineering",
+                            "task_complexity": "complex",
+                            "expected_output": "Architecture specification",
+                            "essential_constraints": ["Zero silent data loss"],
+                            "missing_information": [],
+                            "clarification_questions": [],
+                            "optional_clarifications": ["Tech stack unspecified"],
+                            "clarification_required": False,
+                            "characteristics": {
+                                "multi_step_reasoning": True,
+                                "sequential_dependencies": False,
+                                "structured_output": False,
+                                "creative_generation": False,
+                                "has_negative_constraints": False,
+                                "has_examples": False,
+                                "needs_verification": False,
+                                "needs_external_facts": False,
+                                "already_clear_and_effective": False,
+                            },
+                        }
+                    ),
+                    Usage(prompt_tokens=110, completion_tokens=70, total_tokens=180),
+                    finish_reason="stop",
+                )
+            return Completion(
+                "Plan and design a resilient backend preserving zero silent data loss.",
+                Usage(prompt_tokens=240, completion_tokens=160, total_tokens=400),
+                finish_reason="stop",
+            )
+
+    prov = _TimedTwoCallProvider()
+    app = create_app(prov)
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://local"
+    ) as client:
+        resp = await client.post(
+            "/api/v1/engineer",
+            json={
+                "prompt": "Design a backend that handles thousands of requests during database outages.",
+                "use_llm_analysis": True,
+            },
+        )
+    assert resp.status_code == 200
+    parsed = EngineerResponse.model_validate_json(resp.content)
+
+    # Separate analysis vs construction token metrics preserved alongside totals
+    assert parsed.engineering_usage.analysis_calls == 1
+    assert parsed.engineering_usage.construction_calls == 1
+    assert parsed.engineering_usage.total_calls == 2
+    assert parsed.engineering_usage.analysis_prompt_tokens == 110
+    assert parsed.engineering_usage.analysis_completion_tokens == 70
+    assert parsed.engineering_usage.analysis_total_tokens == 180
+    assert parsed.engineering_usage.construction_prompt_tokens == 240
+    assert parsed.engineering_usage.construction_completion_tokens == 160
+    assert parsed.engineering_usage.construction_total_tokens == 400
+    assert parsed.engineering_usage.prompt_tokens == 350
+    assert parsed.engineering_usage.completion_tokens == 230
+    assert parsed.engineering_usage.total_tokens == 580
+
+    # Lightweight timings reflect both stage breakdown and provider round-trips
+    assert parsed.timings.analysis_provider_seconds >= 0.015
+    assert parsed.timings.construction_provider_seconds >= 0.025
+    assert parsed.timings.provider_request_seconds == pytest.approx(
+        parsed.timings.analysis_provider_seconds
+        + parsed.timings.construction_provider_seconds,
+        abs=1e-5,
+    )
+    assert (
+        parsed.timings.intent_analysis_seconds
+        >= parsed.timings.analysis_provider_seconds
+    )
+    assert (
+        parsed.timings.prompt_construction_seconds
+        >= parsed.timings.construction_provider_seconds
+    )
+    assert parsed.timings.technique_selection_seconds >= 0.0
+    assert (
+        parsed.timings.total_request_seconds >= parsed.timings.provider_request_seconds
+    )
+
+
+async def test_groq_transport_analysis_json_and_construction_plain_text() -> None:
+    captured_bodies: list[dict[str, object]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        captured_bodies.append(body)
+        if len(captured_bodies) == 1:
+            content = json.dumps(
+                {
+                    "primary_objective": "Design a fault-tolerant backend outputting status JSON schema.",
+                    "task_category": "software_engineering",
+                    "task_complexity": "complex",
+                    "expected_output": "Architecture plan with example JSON output",
+                    "essential_constraints": ["Preserve zero silent failures"],
+                    "missing_information": [],
+                    "clarification_questions": [],
+                    "optional_clarifications": ["Tech stack unspecified"],
+                    "clarification_required": False,
+                    "characteristics": {
+                        "multi_step_reasoning": True,
+                        "sequential_dependencies": False,
+                        "structured_output": True,
+                        "creative_generation": False,
+                        "has_negative_constraints": False,
+                        "has_examples": False,
+                        "needs_verification": False,
+                        "needs_external_facts": False,
+                        "already_clear_and_effective": False,
+                    },
+                }
+            )
+            return httpx.Response(
+                200,
+                json={
+                    "choices": [
+                        {"message": {"content": content}, "finish_reason": "stop"}
+                    ],
+                    "usage": {
+                        "prompt_tokens": 130,
+                        "completion_tokens": 60,
+                        "total_tokens": 190,
+                    },
+                },
+            )
+        plain_prompt = (
+            "Task: Design a fault-tolerant backend.\n\n"
+            "Approach:\n1. Identify failure modes.\n2. Guarantee zero silent failures.\n\n"
+            'Example output JSON:\n```json\n{"status": "degraded", "queued": 12}\n```'
+        )
+        return httpx.Response(
+            200,
+            json={
+                "choices": [
+                    {"message": {"content": plain_prompt}, "finish_reason": "stop"}
+                ],
+                "usage": {
+                    "prompt_tokens": 210,
+                    "completion_tokens": 95,
+                    "total_tokens": 305,
+                },
+            },
+        )
+
+    prov = GroqProvider(
+        Settings(api_key=SecretStr("test-key"), model="qwen/qwen3.8-27b", retries=0),
+        transport=httpx.MockTransport(handler),
+    )
+    res = await engineer_prompt(
+        EngineerRequest(
+            prompt="Design a fault-tolerant backend with JSON status output.",
+            use_llm_analysis=True,
+        ),
+        provider=prov,
+    )
+    assert len(captured_bodies) == 2
+    assert captured_bodies[0].get("response_format") == {"type": "json_object"}
+    assert "response_format" not in captured_bodies[1]
+    assert captured_bodies[0].get("model") == "qwen/qwen3.8-27b"
+    assert captured_bodies[1].get("model") == "qwen/qwen3.8-27b"
+    assert res.analysis_source == "llm_analyzer"
+    assert res.construction_source == "llm_constructor"
+    assert res.engineered_prompt is not None
+    assert '{"status": "degraded", "queued": 12}' in res.engineered_prompt
+    assert res.engineering_usage.analysis_prompt_tokens == 130
+    assert res.engineering_usage.construction_completion_tokens == 95
+
+
+@pytest.mark.parametrize(
+    "bad_c2",
+    [
+        Completion(
+            "   \n\t  ",
+            Usage(prompt_tokens=50, completion_tokens=1),
+            finish_reason="stop",
+        ),
+        Completion(
+            "Partial prompt...",
+            Usage(prompt_tokens=50, completion_tokens=1024),
+            finish_reason="length",
+        ),
+        Completion(
+            "<think>Let me analyze first</think>\nTask: Write a haiku.",
+            Usage(prompt_tokens=50, completion_tokens=20),
+            finish_reason="stop",
+        ),
+    ],
+)
+async def test_construction_validation_rejects_empty_truncated_and_private_reasoning(
+    bad_c2: Completion,
+) -> None:
+    intent_ok = json.dumps(
+        {
+            "primary_objective": "Design a fault-tolerant API service.",
+            "task_category": "software_engineering",
+            "task_complexity": "complex",
+            "expected_output": "Architecture design",
+            "essential_constraints": [],
+            "missing_information": [],
+            "clarification_questions": [],
+            "optional_clarifications": [],
+            "clarification_required": False,
+            "characteristics": {
+                "multi_step_reasoning": True,
+                "sequential_dependencies": False,
+                "structured_output": False,
+                "creative_generation": False,
+                "has_negative_constraints": False,
+                "has_examples": False,
+                "needs_verification": False,
+                "needs_external_facts": False,
+                "already_clear_and_effective": False,
+            },
+        }
+    )
+
+    class _BadC2Provider(FakeProvider):
+        async def complete(
+            self,
+            system: str,
+            user: str,
+            schema: dict[str, object],
+            *,
+            options: GenerationOptions | None = None,
+        ) -> Completion:
+            self.calls.append((system, user, schema))
+            if len(self.calls) == 1:
+                return Completion(
+                    intent_ok,
+                    Usage(prompt_tokens=100, completion_tokens=50),
+                    finish_reason="stop",
+                )
+            return bad_c2
+
+    res = await engineer_prompt(
+        EngineerRequest(
+            prompt="Design a fault-tolerant API service.",
+            use_llm_analysis=True,
+        ),
+        provider=_BadC2Provider(Completion("unused")),
+    )
+    assert res.analysis_source == "llm_analyzer"
+    assert res.construction_source == "deterministic_fallback"
+    assert res.engineering_usage.analysis_calls == 1
+    assert res.engineering_usage.construction_calls == 1
+    assert res.engineered_prompt is not None
+    assert "Plan-and-Solve" in res.engineered_prompt
+    assert any("deterministic fallback" in lim.lower() for lim in res.limitations)

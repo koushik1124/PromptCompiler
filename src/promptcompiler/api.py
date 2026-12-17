@@ -1,5 +1,6 @@
 import asyncio
 import json
+import time
 from collections.abc import AsyncIterator
 from contextlib import suppress
 
@@ -191,6 +192,7 @@ def create_app(
 
     @api.post("/api/v1/engineer")
     async def engineer_endpoint(request: Request) -> EngineerResponse:
+        t_req_start = time.perf_counter()
         raw = await request.body()
         try:
             parsed = EngineerRequest.model_validate_json(raw)
@@ -221,8 +223,22 @@ def create_app(
                     config_err = (
                         f"Provider unavailable or unconfigured ({type(exc).__name__})"
                     )
-            return await engineer_prompt(
+            result = await engineer_prompt(
                 parsed, provider=active_provider, llm_error_reason=config_err
+            )
+            total_req_secs = round(
+                max(
+                    result.timings.total_request_seconds,
+                    time.perf_counter() - t_req_start,
+                ),
+                6,
+            )
+            return result.model_copy(
+                update={
+                    "timings": result.timings.model_copy(
+                        update={"total_request_seconds": total_req_secs}
+                    )
+                }
             )
         except SecurityPolicyError as exc:
             raise HTTPException(400, str(exc)) from None

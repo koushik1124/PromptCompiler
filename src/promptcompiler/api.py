@@ -4,7 +4,7 @@ import time
 from collections.abc import AsyncIterator
 from contextlib import suppress
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import APIRouter, FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, StreamingResponse
@@ -103,10 +103,25 @@ def create_app(
     server_limits: ServerSecurityLimits | None = None,
     cors_origins: tuple[str, ...] | None = None,
 ) -> FastAPI:
-    api = FastAPI(title="PromptCompiler")
+    env = load_env_mapping()
+    mode = env.get("APP_ENV", "development")
+    if mode not in ("production", "development") or (
+        env.get("RENDER") and mode != "production"
+    ):
+        raise ValueError("Set APP_ENV=production on Render")
+    production = mode == "production"
+    api = FastAPI(
+        title="PromptCompiler", openapi_url=None if production else "/openapi.json"
+    )
+    local = APIRouter()
     registry = default_registry()
     eff_limits, eff_origins = _resolve_runtime_security(server_limits, cors_origins)
     service = PromptCompilerService(server_limits=eff_limits, registry=registry)
+
+    if production:
+        from .public import register_public
+
+        eff_origins = register_public(api, env, provider)
 
     if eff_origins:
         api.add_middleware(
@@ -151,7 +166,7 @@ def create_app(
     async def health() -> dict[str, str]:
         return {"status": "ok"}
 
-    @api.post("/api/v1/analyze")
+    @local.post("/api/v1/analyze")
     async def endpoint(body: AnalyzeRequest) -> Analysis:
         try:
             adapter = _resolve_provider()
@@ -178,7 +193,7 @@ def create_app(
             techniques=registry.all(),
         )
 
-    @api.post("/api/v1/route")
+    @local.post("/api/v1/route")
     async def route_endpoint(request: Request) -> StrategyPlan:
         raw = await request.body()
         try:
@@ -194,7 +209,7 @@ def create_app(
             )
         return route_strategy(parsed.pir, parsed.config, registry=registry)
 
-    @api.post("/api/v1/engineer")
+    @local.post("/api/v1/engineer")
     async def engineer_endpoint(request: Request) -> EngineerResponse:
         t_req_start = time.perf_counter()
         raw = await request.body()
@@ -247,7 +262,7 @@ def create_app(
         except SecurityPolicyError as exc:
             raise HTTPException(400, str(exc)) from None
 
-    @api.post("/api/v1/run")
+    @local.post("/api/v1/run")
     async def run_endpoint(request: Request) -> RunResponse:
         raw = await request.body()
         try:
@@ -269,7 +284,7 @@ def create_app(
             raise HTTPException(503, "Provider unavailable or unconfigured") from None
         return await execute_engineered_run(parsed, adapter)
 
-    @api.post("/api/v1/compile")
+    @local.post("/api/v1/compile")
     async def compile_endpoint(request: Request) -> CompileResponse:
         raw = await request.body()
         try:
@@ -288,7 +303,7 @@ def create_app(
         except SecurityPolicyError as exc:
             raise HTTPException(400, str(exc)) from None
 
-    @api.post("/api/v1/execute")
+    @local.post("/api/v1/execute")
     async def execute_endpoint(request: Request) -> ExecuteResponse:
         raw = await request.body()
         try:
@@ -312,7 +327,7 @@ def create_app(
         except SecurityPolicyError as exc:
             raise HTTPException(400, str(exc)) from None
 
-    @api.post("/api/v1/execute/stream")
+    @local.post("/api/v1/execute/stream")
     async def execute_stream_endpoint(request: Request) -> StreamingResponse:
         raw = await request.body()
         try:
@@ -428,6 +443,8 @@ def create_app(
             },
         )
 
+    if not production:
+        api.include_router(local)
     return api
 
 

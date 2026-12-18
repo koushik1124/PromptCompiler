@@ -54,7 +54,9 @@ class Settings(BaseModel):
                 "api_key": env.get("GROQ_API_KEY", ""),
                 "model": env.get("GROQ_MODEL", ""),
                 "timeout": env.get("GROQ_TIMEOUT_SECONDS", "30"),
-                "retries": env.get("GROQ_RETRIES", "1"),
+                "retries": env.get(
+                    "GROQ_RETRIES", "0" if env.get("APP_ENV") == "production" else "1"
+                ),
                 "response_format": env.get("GROQ_RESPONSE_FORMAT", "json_object"),
                 "temperature": raw_temp if raw_temp not in (None, "") else None,
                 "top_p": raw_top_p if raw_top_p not in (None, "") else None,

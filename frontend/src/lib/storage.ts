@@ -1,3 +1,4 @@
+import { compatible } from "./api";
 import type { HistoryItem, UserSettings } from "../types/api";
 
 const HISTORY_KEY = "promptcompiler.history.v1";
@@ -96,7 +97,10 @@ export function loadHistory(): HistoryItem[] {
           item !== null &&
           typeof item.id === "string" &&
           typeof item.title === "string" &&
-          typeof item.originalPrompt === "string",
+          typeof item.originalPrompt === "string" &&
+          Array.isArray(item.contextItems) && item.contextItems.every((v: unknown) => typeof v === "string") &&
+          (item.response == null || compatible("/engineer", item.response)) &&
+          (item.runResult == null || compatible("/run", item.runResult)),
       )
       .slice(0, MAX_HISTORY_ITEMS);
   } catch {
@@ -106,14 +110,8 @@ export function loadHistory(): HistoryItem[] {
 
 export function saveHistory(items: HistoryItem[]): boolean {
   const bounded = items.slice(0, MAX_HISTORY_ITEMS);
-  if (safeSetItem(HISTORY_KEY, JSON.stringify(bounded))) {
-    return true;
-  }
-  // If quota exceeded, shed unbookmarked older items gracefully and retry once
-  const compacted = bounded
-    .slice(0, Math.max(10, Math.floor(bounded.length / 2)))
-    .map((entry) => ({ ...entry, runResult: null }));
-  return safeSetItem(HISTORY_KEY, JSON.stringify(compacted));
+  // Never silently drop bookmarks on a failed storage write.
+  return safeSetItem(HISTORY_KEY, JSON.stringify(bounded));
 }
 
 export function clearStoredHistory(): void {

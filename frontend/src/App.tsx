@@ -106,6 +106,7 @@ export function App() {
   );
   const [engineerResponse, setEngineerResponse] =
     useState<EngineerResponse | null>(null);
+  const engineeredFor = useRef("");
   const [editedPrompt, setEditedPrompt] = useState<string | null>(null);
 
   const [engineerLoading, setEngineerLoading] = useState(false);
@@ -219,12 +220,13 @@ export function App() {
       : derivePromptTitle(prompt)
     : "New prompt";
 
+  const [storageError, setStorageError] = useState(false);
   const persistHistoryList = useCallback(
     (updater: (prev: HistoryItem[]) => HistoryItem[]) => {
       setHistory((prev) => {
         const next = updater(prev);
         if (settings.historyEnabled) {
-          saveHistory(next);
+          if (!saveHistory(next)) queueMicrotask(() => setStorageError(true));
         }
         return next;
       });
@@ -234,7 +236,7 @@ export function App() {
 
   const handleUpdateSettings = (next: UserSettings) => {
     setSettings(next);
-    saveSettings(next);
+    if (!saveSettings(next)) setStorageError(true);
     if (!next.historyEnabled) {
       clearStoredHistory();
       setHistory([]);
@@ -315,9 +317,12 @@ export function App() {
         controller.signal,
       );
 
+      if (controller.signal.aborted) return;
       setBackendReachable(true);
+      engineeredFor.current = cleanPrompt;
       setEngineerResponse(result);
       setEditedPrompt(null);
+      setContextItems(mergedContext);
       setRunResult(null);
       setRunError(null);
       setCompareResult(null);
@@ -383,6 +388,12 @@ export function App() {
     const clean = updatedText.trim();
     if (!clean) return;
     setEditedPrompt(clean);
+    runAbortRef.current?.abort();
+    compareAbortRef.current?.abort();
+    setRunResult(null);
+    setCompareResult(null);
+    setCompareError(null);
+    setRunError(null);
     if (activeHistoryId && settings.historyEnabled) {
       persistHistoryList((prev) =>
         prev.map((item) =>
@@ -399,6 +410,12 @@ export function App() {
   };
 
   const handleRestoreOriginal = () => {
+    runAbortRef.current?.abort();
+    compareAbortRef.current?.abort();
+    setRunResult(null);
+    setCompareResult(null);
+    setCompareError(null);
+    setRunError(null);
     setEditedPrompt(null);
     if (activeHistoryId && settings.historyEnabled) {
       persistHistoryList((prev) =>
@@ -417,6 +434,10 @@ export function App() {
 
   const handleExecuteRun = async () => {
     if (!prompt.trim() || !currentEngineeredPrompt || runLoading) return;
+    if (engineerResponse && prompt.trim() !== engineeredFor.current) {
+      setRunError("The original prompt changed. Engineer it again before running.");
+      return;
+    }
     runAbortRef.current?.abort();
     const controller = new AbortController();
     runAbortRef.current = controller;
@@ -439,7 +460,12 @@ export function App() {
         },
         controller.signal,
       );
-      setRunResult(res);
+      if (controller.signal.aborted) return;
+      if (res.error && runResult?.response) {
+        setRunError(res.error + " Showing previous result.");
+      } else {
+        setRunResult(res);
+      }
     } catch (err) {
       if (err instanceof ApiError && err.kind === "aborted") {
         return;
@@ -454,6 +480,10 @@ export function App() {
 
   const handleRunComparison = async () => {
     if (!prompt.trim() || compareLoading) return;
+    if (engineerResponse && prompt.trim() !== engineeredFor.current) {
+      setCompareError("The original prompt changed. Engineer it again before comparing.");
+      return;
+    }
     compareAbortRef.current?.abort();
     const controller = new AbortController();
     compareAbortRef.current = controller;
@@ -476,6 +506,7 @@ export function App() {
         },
         controller.signal,
       );
+      if (controller.signal.aborted) return;
       setCompareResult(res);
     } catch (err) {
       if (err instanceof ApiError && err.kind === "aborted") {
@@ -492,9 +523,13 @@ export function App() {
   };
 
   const handleSelectHistory = (item: HistoryItem) => {
+    engineerAbortRef.current?.abort();
+    runAbortRef.current?.abort();
+    compareAbortRef.current?.abort();
     setActiveHistoryId(item.id);
     setPrompt(item.originalPrompt);
     setContextItems(item.contextItems);
+    engineeredFor.current = item.originalPrompt.trim();
     setEngineerResponse(item.response);
     setEditedPrompt(item.editedPrompt);
     setRunResult(item.runResult);
@@ -561,6 +596,11 @@ export function App() {
       }}
     >
       {/* Persistent Collapsible Sidebar */}
+      {storageError && (
+        <div role="alert" className="fixed bottom-2 left-2 z-50 rounded bg-red-950 p-2 text-sm text-white">
+          Browser storage unavailable or full. Copy your work before leaving.
+        </div>
+      )}
       <Sidebar
         collapsed={sidebarCollapsed}
         mobileOpen={mobileMenuOpen}

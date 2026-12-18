@@ -67,7 +67,7 @@ export function EngineeredPromptPanel({
       setCopied(true);
       window.setTimeout(() => setCopied(false), 1800);
     } catch {
-      // Clipboard API blocked
+      window.alert("Clipboard unavailable. Select the text and copy it manually.");
     }
   };
 

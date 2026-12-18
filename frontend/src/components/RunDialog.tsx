@@ -47,7 +47,7 @@ export function RunDialog({
       setCopied(true);
       window.setTimeout(() => setCopied(false), 1800);
     } catch {
-      // Clipboard blocked
+      window.alert("Clipboard unavailable. Select the text and copy it manually.");
     }
   };
 

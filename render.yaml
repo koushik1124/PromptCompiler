@@ -1,0 +1,26 @@
+services:
+  - type: web
+    name: promptcompiler
+    runtime: python
+    plan: free
+    autoDeployTrigger: "off"
+    buildCommand: pip install .
+    startCommand: python -m uvicorn promptcompiler.api:app --host 0.0.0.0 --port $PORT --workers 1 --no-proxy-headers --no-access-log --log-level info
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.11.15"
+      - key: APP_ENV
+        value: production
+      - key: GROQ_MODEL
+        value: qwen/qwen3.8-27b
+      - key: GROQ_TIMEOUT_SECONDS
+        value: "30"
+      - key: GROQ_RETRIES
+        value: "0"
+      - key: GROQ_RESPONSE_FORMAT
+        value: json_object
+      - key: GROQ_API_KEY
+        sync: false
+      - key: CORS_ALLOWED_ORIGINS
+        sync: false

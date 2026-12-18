@@ -32,7 +32,11 @@ export function getApiBaseUrl(): string {
   if (!configured) {
     return "";
   }
-  return configured.replace(/\/+$/, "");
+  const base = configured.trim().replace(/\/+$/, "");
+  if (import.meta.env.PROD && !/^https:\/\/[\w.-]+(:\d+)?$/.test(base)) {
+    throw new ApiError("Invalid production API URL.");
+  }
+  return base;
 }
 
 function buildUrl(path: string): string {
@@ -61,32 +65,77 @@ async function parseErrorDetail(res: Response): Promise<string> {
   return res.statusText || `HTTP ${res.status}`;
 }
 
+function record(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function strings(value: unknown) {
+  return Array.isArray(value) && value.every((v) => typeof v === "string");
+}
+
+function validRun(value: unknown) {
+  return record(value) && typeof value.execution_status === "string" &&
+    (value.response === null || typeof value.response === "string") &&
+    typeof value.provider_calls === "number" && typeof value.latency_seconds === "number" &&
+    strings(value.executed_stages) && record(value.reported_usage);
+}
+
+export function compatible(path: string, data: unknown): boolean {
+  if (!record(data)) return false;
+  if (path === "/health") return data.status === "ok";
+  if (path.endsWith("/techniques")) return Array.isArray(data.techniques);
+  if (!record(data.engineering_usage) || !strings(data.limitations) ||
+      !strings(data.selected_techniques) || !record(data.detected_intent)) return false;
+  if (path.endsWith("/run")) return validRun(data) &&
+    (data.baseline_comparison == null || validRun(data.baseline_comparison));
+  const intent = data.detected_intent;
+  return record(data.timings) && record(data.selection_reasons) &&
+    strings(intent.clarification_questions) && strings(data.optional_clarifications) &&
+    record(intent.characteristics) && Array.isArray(data.expected_provider_calls) &&
+    (data.engineered_prompt === null || typeof data.engineered_prompt === "string");
+}
+
 async function requestJson<T>(
   path: string,
   init: RequestInit = {},
 ): Promise<T> {
   let response: Response;
   try {
-    response = await fetch(buildUrl(path), init);
+    const signal = AbortSignal.timeout?.(150000);
+    response = await fetch(buildUrl(path), {
+      ...init,
+      signal: init.signal && signal && AbortSignal.any
+        ? AbortSignal.any([init.signal, signal])
+        : init.signal ?? signal,
+    });
   } catch (err) {
+    if (err instanceof DOMException && err.name === "TimeoutError") {
+      throw new ApiError("Server took too long. Wait before retrying.", {kind: "timeout"});
+    }
     if (err instanceof DOMException && err.name === "AbortError") {
       throw new ApiError("Request was cancelled.", { kind: "aborted" });
     }
     throw new ApiError(
-      "Could not reach the PromptCompiler backend. Verify the FastAPI server is running.",
+      "Could not reach the PromptCompiler backend. Check your connection or wait for the server to wake up.",
       { kind: "network" },
     );
   }
 
   if (!response.ok) {
-    const detail = await parseErrorDetail(response);
+    const retry = response.headers.get("Retry-After");
+    const detail = response.status === 429 && retry && /^\d+$/.test(retry)
+      ? "Usage limit reached. Retry in " + retry + " seconds."
+      : await parseErrorDetail(response);
     const kind = response.status === 504 ? "timeout" : "http";
     throw new ApiError(detail, { status: response.status, detail, kind });
   }
 
   try {
-    return (await response.json()) as T;
-  } catch {
+    const data: unknown = await response.json();
+    if (!compatible(path, data)) throw new ApiError("Incompatible backend response. Check the deployed versions.");
+    return data as T;
+  } catch (error) {
+    if (error instanceof ApiError) throw error;
     throw new ApiError("Backend returned malformed JSON.", {
       status: response.status,
       kind: "http",

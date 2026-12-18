@@ -1946,7 +1946,7 @@ async def engineer_prompt(
                 TimeoutError,
                 ValueError,
             ) as exc:
-                safe_err = _sanitize_error_reason(f"{type(exc).__name__}: {exc}")
+                safe_err = f"{type(exc).__name__} [REDACTED]"
                 logger.warning(
                     "LLM-assisted lightweight intent analysis failed (%s); falling back to deterministic analysis.",
                     safe_err,
@@ -2032,7 +2032,7 @@ async def engineer_prompt(
                 TimeoutError,
                 ValueError,
             ) as exc:
-                safe_err = _sanitize_error_reason(f"{type(exc).__name__}: {exc}")
+                safe_err = f"{type(exc).__name__} [REDACTED]"
                 logger.warning(
                     "LLM-assisted prompt construction failed (%s); falling back to deterministic construction.",
                     safe_err,
@@ -2430,7 +2430,9 @@ async def execute_engineered_run(
         else:
             contract_spec = output_contract(pir)
             fmt: Literal["json_object", "text"] = (
-                "json_object" if contract_spec.requires_json else "text"
+                "json_object"
+                if contract_spec.requires_json and not contract_spec.array_required
+                else "text"
             )
             mandatory = collect_mandatory_items(pir)
             sys_parts = [
@@ -2474,6 +2476,7 @@ async def execute_engineered_run(
     snap = ctx.snapshot_budget()
     validation = _minimal_validation(pir, final_text)
 
+    execution_elapsed = round(time.monotonic() - t0, 4)
     baseline: BaselineRunResult | None = None
     if req.include_baseline:
         baseline = await _run_raw_baseline(
@@ -2503,7 +2506,7 @@ async def execute_engineered_run(
         provider_calls=snap.actual_provider_attempts,
         reported_usage=_usage_from_budget(snap),
         engineering_usage=eng_usage,
-        latency_seconds=round(time.monotonic() - t0, 4),
+        latency_seconds=execution_elapsed,
         model=eff_model,
         validation=validation,
         baseline_comparison=baseline,

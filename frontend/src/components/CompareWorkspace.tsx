@@ -52,7 +52,7 @@ export function CompareWorkspace({
       setCopiedSide(side);
       window.setTimeout(() => setCopiedSide(null), 1800);
     } catch {
-      // Clipboard blocked
+      window.alert("Clipboard unavailable. Select the text and copy it manually.");
     }
   };
 

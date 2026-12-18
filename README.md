@@ -1,161 +1,256 @@
-# PromptCompiler
+<h1 align="center">PromptCompiler</h1>
 
-An intent-aware prompt engineering platform that combines language-model analysis, adaptive technique selection and technique-specific execution.
+<p align="center"><strong>Which prompting technique is worth the extra model calls?</strong></p>
+<p align="center">Turn a rough instruction into an editable prompt. See why a strategy was chosen,<br>then compare both answers side by side with their latency, tokens and model calls.</p>
 
-Start with a task, inspect or edit the engineered prompt, then decide whether to spend model calls running it. Compare the result with the original instruction alongside latency, reported tokens and calls.
+<p align="center">
+  <a href="#nine-prompting-techniques"><img alt="9 prompting techniques" src="https://img.shields.io/badge/techniques-9-9284eb?style=flat-square"></a>
+  <a href="#quickstart"><img alt="Instant mode uses zero model calls" src="https://img.shields.io/badge/Instant-0%20model%20calls-16856b?style=flat-square"></a>
+  <a href="pyproject.toml"><img alt="Python 3.11+" src="https://img.shields.io/badge/Python-3.11%2B-366998?style=flat-square&logo=python&logoColor=white"></a>
+  <a href="src/promptcompiler/api.py"><img alt="FastAPI" src="https://img.shields.io/badge/FastAPI-087f73?style=flat-square&logo=fastapi&logoColor=white"></a>
+  <a href="frontend/"><img alt="React and TypeScript" src="https://img.shields.io/badge/React-TypeScript-2563a6?style=flat-square&logo=react&logoColor=61dafb"></a>
+</p>
 
-## Product demonstration
+<p align="center">
+  <a href="#one-question-two-runs"><strong>See the comparison</strong></a> &nbsp;·&nbsp;
+  <a href="#quickstart">Quickstart</a> &nbsp;·&nbsp;
+  <a href="#how-it-works">Architecture</a> &nbsp;·&nbsp;
+  <a href="#api">API</a> &nbsp;·&nbsp;
+  <a href="docs/deployment.md">Deploy</a>
+</p>
 
-**Try locally** · Select Instant, enter `Translate hello into French.` and choose Engineer prompt. Inspect the selected strategy and copy the result. Run and Compare are separate, optional operations.
-
-![Local dashboard before engineering, using mocked service metadata](docs/dashboard.png)
-
-## Why select a strategy?
-
-Adding instructions to a clear translation can add cost and distort intent. A calculation with dependent steps can benefit from explicit intermediate results. PromptCompiler identifies the objective, constraints, context, ambiguities and output format, then selects a proportional method. The dashboard shows the reasoning behind that choice and the expected call range.
-
-- **Instant** uses deterministic analysis and construction without inference. **Smart** can use a model for both steps and discloses deterministic fallback.
-- Edit or restore the generated prompt, add context, answer clarifications, copy Markdown or export it. History and bookmarks are local to the browser.
-- Run a single prompt or a bounded multi-stage technique. Compare adds an independent baseline. Markdown, code and KaTeX share a renderer.
-
-## Architecture
-
-```mermaid
-flowchart LR
-  A[User input] --> B[Intent analysis]
-  B --> C[Technique selection]
-  C --> D[Prompt construction]
-  D --> E[Editable engineered prompt]
-  E --> F[Optional execution]
-  F --> G[Result and usage]
-  A --> H[Optional baseline comparison]
-  H --> G
-  F --> I[Groq adapter]
-  H --> I
-  B -. Smart .-> I
-  D -. Smart .-> I
-```
-
-The React dashboard calls FastAPI's lightweight engineer/run path. Generating a strategy description runs no downstream methodology. Single-prompt runs use the edited text. Multi-stage executors use the original task, context and validated stage templates. Editing a strategy description does not replace its execution graph.
-
-The separate development [compiler runtime](docs/prompt-compiler.md) analyzes a Prompt Intermediate Representation (PIR), checks evidence, routes strategies and compiles bounded execution plans. Its graph and experiment endpoints are unavailable in production.
-
-## Prompting methodologies
-
-Call counts below describe execution after engineering. They exclude the optional comparison baseline. A technique can stop early if prerequisites fail.
-
-| Method | When and why | Implementation and cost | Limitation |
-|---|---|---|---|
-| Direct Prompting | Clear translation or rewrite | Minimal framing, one generation | No independent verification |
-| Meta-Prompting | Tasks needing tailored guidance | Generate and validate instructions, then execute, typically two calls | Missing constraints can block execution |
-| Dynamic Few-Shot | Stable formats with relevant examples | Select supplied or curated examples locally and generate once | Depends on example quality and fit |
-| Contrastive Prompting | Explicit exclusions or style boundaries | Include acceptable and unacceptable examples in a shared prompt | Pairs demonstrate constraints, not facts |
-| Least-to-Most | Dependent calculations | Validate a dependency graph, solve up to four nodes, synthesize, 3–6 calls | Earlier mistakes can propagate |
-| Plan-and-Solve | Multi-part design or planning | Validate a generated plan, then execute it, two calls | Plan quality constrains the result |
-| Self-Consistency | Questions with comparable answers | Sample three candidates and aggregate normalized answers | Ties and shared errors remain possible |
-| Chain-of-Verification | Claims requiring review | Draft, plan up to four checks, answer and revise, up to seven calls | No external retrieval in this prototype |
-| Self-Refine | Writing with actionable criteria | Draft and alternate feedback with up to two revisions, up to five calls | Can stop without improvement |
-
-## Examples and observations
-
-Recorded locally with Instant mode, from `Translate hello into French.`
-
-```text
-Task: Translate the requested text accurately while preserving meaning and tone.
-Output Format: Return only the translation without extra commentary.
-
-Request: Translate hello into French.
-```
-
-Warehouse instruction from a recorded dashboard comparison
+## One question, two runs
 
 > A warehouse contains 800 items. 15% are damaged, 25% of the remaining items are reserved, and the rest are sold at ₹350 each. Calculate the total sales revenue.
 
-Illustrative engineered guidance — calculate undamaged inventory, subtract reservations from that inventory, then multiply the sold units by the price. Show the total in rupees.
+| Prompt | Answer | Time | Reported tokens | Model calls |
+| :--- | ---: | ---: | ---: | ---: |
+| Original | **₹1,78,500** | **937 ms** | **313** | **1** |
+| Least-to-Most | **₹1,78,500** | 11.16 s | 3,815 | 6 |
 
-| Observed path | Answer | Latency | Tokens | Calls |
-|---|---|---:|---:|---:|
-| Original | ₹178,500 | 937 ms | 313 | 1 |
-| Least-to-Most | ₹178,500 | 11.16 s | 3,815 | 6 |
+**The direct prompt was the better choice here.** Both runs correctly applied the 25% reservation to the 680 undamaged items. Breaking the problem into smaller steps used 12.2× as many tokens and produced the same answer.
 
-Both answers were correct. The extra stages increased cost and latency. This single user-recorded comparison cannot establish a general accuracy improvement. No paid inference was used in release preparation.
+These are downstream measurements from one recorded comparison with `qwen/qwen3.8-27b`. They exclude prompt construction. Other tasks may benefit from decomposition.
 
-## Engineering decisions
+## Inside the workspace
 
-- Evidence grounding rejected unsupported explicit PIR entries. The analyzer distinguishes literal requirements from inferred guidance. Historical responses without raw evidence cannot establish a specific field failure.
-- Duplicate constraints and instruction counts inflated routing complexity. Exact deduplication and dependency checks allow proportionate strategies. Structural JSON checks cannot prove factual accuracy. See the [offline replay](docs/routing-recovery-v2.md).
-- A JSON provider default reached numerical synthesis. Final stages now select their response format explicitly. The original HTTP 400 message was unavailable, so its precise cause remains unresolved.
-- Lightweight intent analysis keeps the original input locally instead of requiring the model to echo it. Simple tasks can skip construction. Rate limits, explicit fallbacks and usage counters make resource trade-offs visible.
+![PromptCompiler’s dark workspace with the prompt editor, Instant and Smart modes, and sample tasks](docs/dashboard.png)
 
-## Stack and repository
+*Local dashboard with sample service metadata. The comparison above comes from a separate live run.*
 
-Python 3.11, FastAPI, Pydantic v2, asyncio, HTTPX and Groq. React 19, TypeScript, Vite, Tailwind, React Markdown and KaTeX. Pytest, Ruff, mypy, Vitest and Testing Library.
+1. **Engineer** a prompt in Instant or Smart mode. Add context if it changes the task.
+2. Open **Behind the prompt** to inspect the detected intent, preserved constraints and technique selection.
+3. **Edit, copy or export** the result. You can stop here without paying for downstream inference.
+4. **Run** the selected strategy or **Compare** it against the original instruction. Check both answers alongside execution time, token usage and call count.
 
-| Path | Contents |
-|---|---|
-| `src/promptcompiler/` | API, product workflow, strategies, provider, packaged prompts and compiler |
-| `frontend/` | Dashboard and UI tests |
-| `tests/` | Backend tests and sanitized fixtures |
-| `experiments/` | Historical research and evaluation tools |
-| `docs/`, `scripts/` | Design notes, deployment, recovery and smoke checks |
+### What changes when the task changes?
 
-## Local setup
+| You ask for… | What the engine can do |
+| --- | --- |
+| A short WhatsApp follow-up | Keep the request brief and preserve the channel. |
+| A Python code review without attaching the function | Produce a reusable template with `[PASTE PYTHON FUNCTION HERE]`. Ask for the code before execution. |
+| A backend that survives a database outage | Use Plan-and-Solve to surface failure modes, recovery paths and trade-offs. |
 
-Use Python 3.11 and Node 24. Replace `REPOSITORY_URL` with the actual clone URL after publication. Start with a fresh clone. Keep existing local environment files if already configured.
+<details>
+<summary><strong>See a real transformation · From one sentence to a design brief</strong></summary>
 
-### Windows PowerShell
+**Original**
+
+> Design a backend that handles thousands of requests during database outages.
+
+**Smart mode · Plan-and-Solve** — excerpts from the generated prompt
+
+> **Workload Boundaries:** Define the specific read/write ratios and identify which endpoints are critical for availability during an outage.
+>
+> **Edge-Case Checks:** Identify potential failure modes (e.g., cache stampedes, queue overflow, stale data serving) and mitigation strategies.
+>
+> **Failure Mode Analysis:** A table mapping specific failure scenarios to their corresponding mitigation strategies.
+
+**What to review before using it** — The full draft interpreted “thousands of requests” as concurrent traffic. Confirm whether the target is simultaneous connections, requests per second or total volume. This is why the prompt stays editable.
+
+</details>
+
+## Quickstart
+
+**Try Instant mode without an API key.** Use Python 3.11, Node.js 24 and Git. Start with a fresh clone.
+
+```sh
+git clone https://github.com/koushik1124/PromptCompiler.git
+cd PromptCompiler
+```
+
+**Terminal 1 · Start FastAPI** — choose your platform.
+
+<details open>
+<summary>Windows PowerShell</summary>
 
 ```powershell
-git clone REPOSITORY_URL PromptCompiler
-cd PromptCompiler
 py -3.11 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -e ".[dev]"
-Copy-Item .env.example .env
+if (!(Test-Path .env)) { Copy-Item .env.example .env }
 .\.venv\Scripts\python.exe -m uvicorn promptcompiler.api:app --host 127.0.0.1 --port 8000
 ```
 
-### Linux and macOS
+</details>
+
+<details>
+<summary>macOS and Linux</summary>
 
 ```bash
-git clone REPOSITORY_URL PromptCompiler
-cd PromptCompiler
 python3.11 -m venv .venv
 .venv/bin/python -m pip install -e '.[dev]'
-cp .env.example .env
+test -f .env || cp .env.example .env
 .venv/bin/python -m uvicorn promptcompiler.api:app --host 127.0.0.1 --port 8000
 ```
 
-In a second terminal on either platform run `cd frontend`, `npm ci` and `npm run dev`. Open http://127.0.0.1:5173. Vite proxies local requests unless `VITE_API_BASE_URL` is set. Instant works with an empty key. Set `GROQ_API_KEY` only on the server to enable billable operations. Keep development bound to loopback.
+</details>
 
-## Public API
+**Terminal 2 · Start the dashboard** — from the repository root.
 
-| Method and route | Request | Response highlights |
-|---|---|---|
-| GET `/health` | None | `{"status":"ok"}` |
-| GET `/api/v1/techniques` | None | `router_version` and nine technique definitions |
-| POST `/api/v1/engineer` | `{"prompt":"Translate hello into French.","use_llm_analysis":false}` | `engineered_prompt`, `detected_intent`, `selected_techniques`, `engineering_usage` |
-| POST `/api/v1/run` | `{"prompt":"Translate hello into French.","engineered_prompt":"Translate hello into French.","include_baseline":false}` | `execution_status`, `response`, `reported_usage`, `provider_calls` |
+```sh
+cd frontend
+npm ci
+npm run dev
+```
 
-Set `use_llm_analysis` to true for Smart. To compare, use `include_baseline:true` on Run and check `baseline_comparison` separately. Check execution status even on HTTP 200. Budgets and provider usage are separate. Unknown token usage stays unknown. See [public policy](SECURITY.md).
+Open [the workspace](http://127.0.0.1:5173), select **Instant**, enter the warehouse question above and click **Engineer prompt**. Vite proxies local API requests when `VITE_API_BASE_URL` is unset.
 
-## Testing and deployment
+> [!TIP]
+> To enable model calls, set `GROQ_API_KEY` and a supported `GROQ_MODEL` in the **root** `.env`, then restart FastAPI. Keep credentials out of the frontend. Smart, Run and Compare can consume provider quota.
 
-Activate the environment. Run `ruff check .`, `ruff format --check .`, `mypy --strict src tests` and `python -m pytest -q`. In `frontend` run `npm ci`, `npm run typecheck`, `npm run test` and `npm run build`. [Local release evidence](docs/production-checklist.md) records the test counts and remaining checks.
+## How it works
 
-The [deployment guide](docs/deployment.md) covers a single Render worker and a Vercel Vite build. See [troubleshooting](docs/troubleshooting.md) for rollback.
+| Engineering mode | Intent analysis | Prompt construction | Model calls before Run |
+| --- | --- | --- | ---: |
+| **Instant** | Local rules | Technique-specific templates | 0 |
+| **Smart** | Model-assisted | Model-assisted when useful | Up to 2 before retries |
 
-## Security, privacy and limitations
+Both modes use Python rules to select techniques. Smart discloses when it falls back to local rules.
 
-Anonymous public access is restricted to four routes. Keys stay server-side. Smart and execution can send prompts, context and examples to Groq. Instant sends input to the backend. Avoid sensitive material, especially on shared browsers. Local history persists until cleared or removed by the browser. In-memory limits reset at restart. Generated text can be inaccurate. A model response is untrusted content.
+```mermaid
+flowchart TD
+    A["Instruction and context"] --> B{"Mode"}
+    B -->|Instant| C["Local analysis"]
+    B -->|Smart| D["Model-assisted analysis"]
+    C --> E["Select a technique"]
+    D --> E
+    E --> F["Build an editable prompt"]
+    F -->|Copy or export| G["Reusable prompt"]
+    F -->|Run or compare| H["Execute selected strategy"]
+    A -->|Compare only| I["Run original prompt"]
+    H --> J["Responses, latency, tokens and calls"]
+    I --> J
+```
 
-## Roadmap
+**Engineering and execution are separate.** A single-prompt run uses your edited text. Multi-stage methods use the original task, context and validated stage templates. Editing the displayed plan leaves those stage definitions unchanged.
 
-Evaluate strategy cost and correctness on larger held-out sets, measure bundle splitting on mobile, and revisit shared rate accounting before horizontal scaling.
+The dashboard uses the [lightweight workflow](src/promptcompiler/engineer.py). The separate [research compiler](docs/prompt-compiler.md) turns a typed Prompt Intermediate Representation into a bounded execution plan. Its development endpoints are disabled in production.
 
-## Author
+## Nine prompting techniques
 
-Koushik Yadagiri · [GitHub](https://github.com/koushik1124) · [LinkedIn](https://www.linkedin.com/in/koushik-yadagiri-bb3a14218)
+The call counts below cover downstream execution only. Compare adds a baseline call. Some methods can share a generation step or stop early.
 
-## License
+| Technique | When it helps | Execution |
+| --- | --- | --- |
+| Direct | A clear translation or short rewrite | One generation |
+| Dynamic Few-Shot | Relevant examples clarify an output pattern | Select examples locally, generate once |
+| Contrastive | A valid example and a near miss clarify a constraint | Add both to a shared prompt |
+| Meta-Prompting | The task needs specialized instructions | Generate instructions, validate and execute, typically 2 calls |
+| Plan-and-Solve | A design needs an ordered approach | Plan, then solve in 2 calls |
+| Least-to-Most | Later calculations depend on earlier answers | Solve dependent subproblems and synthesize in 3–6 calls |
+| Self-Consistency | Candidate answers can be compared reliably | Sample 3 candidates by default and vote |
+| Chain-of-Verification | A draft contains claims worth checking | Draft, ask questions, check and revise in up to 7 calls |
+| Self-Refine | A draft can improve against specific criteria | Alternate feedback and revision in up to 5 calls |
 
-No license has been assigned. Contact the owner before reuse.
+Agreement can reproduce a shared error. Internal verification has no live retrieval, and a valid JSON response can still contain incorrect facts.
+
+## Engineering notes
+
+<details>
+<summary><strong>Why the router stopped treating five instructions as five steps</strong></summary>
+
+A single invoice extraction had five instruction fragments and three formatting constraints. Counting repeated constraints twice and treating each fragment as a dependent action produced a 7–13 call estimate. Deduplicating requirements and assigning syntax and type checks to Python brought the offline replay to **two simulated calls**, including analysis. [Read the replay](docs/routing-recovery-v2.md).
+
+</details>
+
+<details>
+<summary><strong>Why a correct paraphrase failed validation</strong></summary>
+
+The research analyzer labeled “total_eur is a number” as a direct quotation of “numeric total_eur.” The meaning was preserved, but the quotation was inaccurate. Contrastive examples in [analyzer-v2](src/promptcompiler/prompts/analyzer-v2.txt) teach the model to distinguish a literal quote from a derived requirement, even when both are mandatory.
+
+</details>
+
+<details>
+<summary><strong>Why a numerical answer inherited JSON mode</strong></summary>
+
+The intermediate steps needed structured responses. The final answer inherited the same provider default, even when the user requested ordinary text. Final stages now select the response format explicitly. The original HTTP 400 lacked enough diagnostic detail to prove the precise cause.
+
+</details>
+
+## API
+
+| Public route | Purpose |
+| --- | --- |
+| `GET /health` | Check service readiness without calling Groq |
+| `GET /api/v1/techniques` | Read the technique registry and router version |
+| `POST /api/v1/engineer` | Return intent, selected techniques, an editable prompt and engineering usage |
+| `POST /api/v1/run` | Execute a strategy and optionally return a baseline comparison |
+
+<details>
+<summary><strong>Try the API with Python</strong></summary>
+
+With the backend running and the virtual environment active, this example uses zero provider calls.
+
+```python
+import httpx
+
+response = httpx.post(
+    "http://127.0.0.1:8000/api/v1/engineer",
+    json={"prompt": "Translate hello into French.", "use_llm_analysis": False},
+)
+response.raise_for_status()
+result = response.json()
+print(result["selected_techniques"])
+print(result["engineered_prompt"])
+```
+
+For Smart, set `use_llm_analysis` to true. For comparison, set `include_baseline` to true on Run. Inspect `execution_status` and `baseline_comparison` separately, even after HTTP 200. Missing token counts indicate unknown usage.
+
+</details>
+
+## Development and deployment
+
+[Backend](src/promptcompiler/) · [React dashboard](frontend/) · [Tests](tests/) · [Experiments](experiments/) · [GitHub Actions](https://github.com/koushik1124/PromptCompiler/actions/workflows/ci.yml)
+
+<details>
+<summary><strong>Run the offline checks</strong></summary>
+
+From the repository root with the Python virtual environment active:
+
+```sh
+ruff check .
+ruff format --check .
+mypy --strict src tests
+python -m pytest -q
+cd frontend
+npm ci
+npm run typecheck
+npm run test
+npm run build
+```
+
+The [release checklist](docs/production-checklist.md) records local results. See GitHub Actions for the current hosted checks.
+
+</details>
+
+Deploy FastAPI to Render with one worker and the Vite frontend to Vercel. [Deployment guide](docs/deployment.md) · [Troubleshooting and rollback](docs/troubleshooting.md)
+
+**Privacy and limits.** Instant sends input to your backend. Smart and execution can send prompts, examples and context to Groq. History stays in browser storage until cleared. Avoid sensitive material on shared devices. In-memory limits reset when the server restarts. Review the [access policy](SECURITY.md) before public deployment.
+
+**Next experiment.** Which tasks benefit enough from multiple model calls to justify the extra latency? Compare accuracy and token use across a larger held-out dataset.
+
+---
+
+Built by **Koushik Yadagiri** · [GitHub](https://github.com/koushik1124) · [LinkedIn](https://www.linkedin.com/in/koushik-yadagiri-bb3a14218)
+
+No license has been assigned. Contact the author before reuse.

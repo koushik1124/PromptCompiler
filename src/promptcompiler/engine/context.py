@@ -38,6 +38,18 @@ def _now_utc() -> str:
     return datetime.now(UTC).isoformat()
 
 
+def _unwrap_groq_provider(provider: object) -> GroqProvider | None:
+    """Resolve an underlying GroqProvider through wrapper delegates such as Meter."""
+    seen: set[int] = set()
+    current: object | None = provider
+    while current is not None and id(current) not in seen:
+        if isinstance(current, GroqProvider):
+            return current
+        seen.add(id(current))
+        current = getattr(current, "delegate", None)
+    return None
+
+
 class ExecutionContext:
     """Bounded execution context enforcing request reservations, deadlines, and usage tracking."""
 
@@ -63,6 +75,7 @@ class ExecutionContext:
         self._locally_blocked = 0
         self._events: list[ExecutionEvent] = []
         self.local_rejection: dict[str, object] | None = None
+        self.last_provider_failure: dict[str, object] | None = None
         self._last_attempt_started_at: float | None = None
 
     def cancel(self, reason: str = "Cancelled by caller") -> None:
@@ -162,10 +175,9 @@ class ExecutionContext:
                     f"Provider attempt budget exhausted (max_provider_attempts={self.budget.max_provider_attempts})",
                 )
 
+            groq_provider = _unwrap_groq_provider(self.provider)
             configured_retries = (
-                self.provider.settings.retries
-                if isinstance(self.provider, GroqProvider)
-                else 0
+                groq_provider.settings.retries if groq_provider is not None else 0
             )
             effective_retries = min(configured_retries, remaining - 1)
             reserved_for_call = 1 + effective_retries
@@ -278,6 +290,12 @@ class ExecutionContext:
                         system, user, effective_schema
                     )
         except TimeoutError as exc:
+            groq_delegate = _unwrap_groq_provider(active_provider)
+            deadline_hit = (
+                self.budget.deadline_seconds is not None
+                and (time.monotonic() - self._started_at)
+                >= self.budget.deadline_seconds
+            )
             async with self._lock:
                 actual_used = min(reserved_for_call, 1 + effective_retries)
                 self._actual_attempts += actual_used
@@ -285,6 +303,24 @@ class ExecutionContext:
                 if unused > 0:
                     self._reserved_attempts -= unused
                 self._calls_missing_usage += 1
+                self.last_provider_failure = {
+                    "failed_stage": stage_id,
+                    "error_type": "TimeoutError",
+                    "category": "deadline_exceeded" if deadline_hit else "timeout",
+                    "http_status": None,
+                    "provider_code": None,
+                    "retry_after_seconds": None,
+                    "rate_limit_headers": {},
+                    "diagnostic": None,
+                    "response_format": effective_options.response_format
+                    or (
+                        groq_delegate.settings.response_format
+                        if groq_delegate is not None
+                        else None
+                    ),
+                    "max_completion_tokens": eff_max_out,
+                    "attempts": actual_used,
+                }
                 self._events.append(
                     ExecutionEvent(
                         timestamp_utc=_now_utc(),
@@ -296,11 +332,7 @@ class ExecutionContext:
                 )
             raise ContextExecutionError(
                 ExecutionStatus.DEADLINE_EXCEEDED
-                if (
-                    self.budget.deadline_seconds is not None
-                    and (time.monotonic() - self._started_at)
-                    >= self.budget.deadline_seconds
-                )
+                if deadline_hit
                 else ExecutionStatus.PROVIDER_FAILED,
                 "Provider call timed out",
             ) from exc
@@ -321,16 +353,32 @@ class ExecutionContext:
                 )
             raise
         except ProviderError as exc:
-            if isinstance(exc, InvalidRequestError) and isinstance(
-                active_provider, GroqProvider
-            ):
+            groq_delegate = _unwrap_groq_provider(active_provider)
+            eff_resp_format = effective_options.response_format or (
+                groq_delegate.settings.response_format
+                if groq_delegate is not None
+                else None
+            )
+            self.last_provider_failure = {
+                "failed_stage": stage_id,
+                "error_type": type(exc).__name__,
+                "category": exc.category,
+                "http_status": exc.status_code,
+                "provider_code": exc.provider_error_code,
+                "retry_after_seconds": exc.retry_after_seconds,
+                "rate_limit_headers": dict(exc.rate_limit_headers),
+                "diagnostic": getattr(exc, "local_diagnostic", None),
+                "response_format": eff_resp_format,
+                "max_completion_tokens": eff_max_out,
+                "attempts": exc.attempts,
+            }
+            if isinstance(exc, InvalidRequestError) and groq_delegate is not None:
                 self.local_rejection = {
                     "failed_stage": stage_id,
                     "http_status": exc.status_code,
                     "provider_code": exc.provider_error_code,
                     "message": exc.local_diagnostic,
-                    "response_format": effective_options.response_format
-                    or active_provider.settings.response_format,
+                    "response_format": eff_resp_format,
                     "max_completion_tokens": eff_max_out,
                 }
             if exc.category == "global_budget_stop":

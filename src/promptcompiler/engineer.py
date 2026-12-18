@@ -1948,8 +1948,9 @@ async def engineer_prompt(
             ) as exc:
                 safe_err = f"{type(exc).__name__} [REDACTED]"
                 logger.warning(
-                    "LLM-assisted lightweight intent analysis failed (%s); falling back to deterministic analysis.",
+                    "LLM-assisted lightweight intent analysis failed (%s) %s; falling back to deterministic analysis.",
                     safe_err,
+                    _safe_provider_meta(exc),
                 )
                 analysis_calls += (
                     1
@@ -2034,8 +2035,9 @@ async def engineer_prompt(
             ) as exc:
                 safe_err = f"{type(exc).__name__} [REDACTED]"
                 logger.warning(
-                    "LLM-assisted prompt construction failed (%s); falling back to deterministic construction.",
+                    "LLM-assisted prompt construction failed (%s) %s; falling back to deterministic construction.",
                     safe_err,
+                    _safe_provider_meta(exc),
                 )
                 construction_calls += (
                     1
@@ -2138,6 +2140,25 @@ def _minimal_validation(
     )
 
 
+def _safe_provider_meta(exc: Exception) -> dict[str, object]:
+    meta: dict[str, object] = {"error_type": type(exc).__name__}
+    for attr, key in (
+        ("category", "category"),
+        ("status_code", "http_status"),
+        ("provider_error_code", "provider_code"),
+        ("retry_after_seconds", "retry_after_seconds"),
+        ("local_diagnostic", "diagnostic"),
+        ("attempts", "attempts"),
+    ):
+        val = getattr(exc, attr, None)
+        if val is not None:
+            meta[key] = val
+    headers = getattr(exc, "rate_limit_headers", None)
+    if isinstance(headers, dict) and headers:
+        meta["rate_limit_headers"] = dict(headers)
+    return meta
+
+
 def _format_provider_failure(exc: Exception, model_id: str) -> tuple[str, str]:
     if isinstance(exc, ModelUnavailableError):
         return (
@@ -2162,7 +2183,8 @@ def _format_provider_failure(exc: Exception, model_id: str) -> tuple[str, str]:
     if isinstance(exc, ProviderTimeout):
         return ("provider_timeout", f"Provider request timed out ({exc}).")
     if isinstance(exc, ContextExecutionError):
-        return (exc.status.value, str(exc))
+        status, msg = _classify_stage_failure(exc.status, str(exc), model_id)
+        return (status, msg or str(exc))
     if isinstance(exc, ProviderError):
         return ("provider_failed", str(exc) or "Provider request failed.")
     return ("execution_failed", str(exc))
@@ -2179,14 +2201,13 @@ async def _run_raw_baseline(
     max_attempts: int,
 ) -> BaselineRunResult:
     t0 = time.monotonic()
+    max_out = max_output_tokens or 1024
     ctx = ExecutionContext(
         provider=provider,
         budget=ExecutionBudget(
             max_provider_attempts=max_attempts,
-            max_output_tokens_per_call=max_output_tokens,
-            stage_output_limits=StageOutputTokenLimits(
-                final_answer=max_output_tokens or 1024
-            ),
+            max_output_tokens_per_call=max_out,
+            stage_output_limits=StageOutputTokenLimits(final_answer=max_out),
         ),
     )
     user_text = (
@@ -2216,20 +2237,48 @@ async def _run_raw_baseline(
             ),
         )
         snap = ctx.snapshot_budget()
+        if stage.status == ExecutionStatus.SUCCEEDED:
+            base_status = "completed"
+            base_error: str | None = None
+        else:
+            base_status, base_error = _classify_stage_failure(
+                stage.status, stage.error, model_id
+            )
+            diag: dict[str, object] = {
+                "path": "baseline",
+                "execution_status": base_status,
+                "model": model_id,
+                "stage_id": stage.stage_id,
+                "response_format": "text",
+                "max_completion_tokens": max_out,
+                "attempts": snap.actual_provider_attempts,
+            }
+            if stage.finish_reason is not None:
+                diag["finish_reason"] = stage.finish_reason
+            if ctx.last_provider_failure:
+                diag.update(ctx.last_provider_failure)
+            logger.warning("Baseline execution failure %s", diag)
         return BaselineRunResult(
-            execution_status="completed"
-            if stage.status == ExecutionStatus.SUCCEEDED
-            else stage.status.value,
+            execution_status=base_status,
             response=output,
             executed_stages=(stage.stage_id,),
             provider_calls=snap.actual_provider_attempts,
             reported_usage=_usage_from_budget(snap),
             latency_seconds=round(time.monotonic() - t0, 4),
-            error=stage.error,
+            error=base_error,
         )
     except (ProviderError, ContextExecutionError, ValidationError, TimeoutError) as exc:
         snap = ctx.snapshot_budget()
         status, msg = _format_provider_failure(exc, model_id)
+        logger.warning(
+            "Baseline execution exception %s",
+            {
+                "path": "baseline",
+                "execution_status": status,
+                "model": model_id,
+                **(ctx.last_provider_failure or _safe_provider_meta(exc)),
+            },
+        )
         return BaselineRunResult(
             execution_status=status,
             response=None,
@@ -2259,6 +2308,10 @@ def _classify_stage_failure(
             "authentication_failed",
             "Provider authentication failed. Check GROQ_API_KEY configuration.",
         )
+    if error_text and (
+        "(timeout)" in error_text or "provider call timed out" in error_text.casefold()
+    ):
+        return ("provider_timeout", error_text)
     return (raw_status.value, error_text)
 
 
@@ -2427,6 +2480,19 @@ async def execute_engineered_run(
                 exec_status, error_msg = _classify_stage_failure(
                     tech_res.status, tech_res.failure_reason, eff_model
                 )
+                if not (primary == TechniqueId.LEAST_TO_MOST and ctx.local_rejection):
+                    logger.warning(
+                        "Engineered execution failure %s",
+                        {
+                            "path": "engineered",
+                            "execution_status": exec_status,
+                            "model": eff_model,
+                            "technique": primary.value,
+                            "attempted_stages": executed_stages,
+                            "max_completion_tokens": max_out,
+                            **(ctx.last_provider_failure or {}),
+                        },
+                    )
         else:
             contract_spec = output_contract(pir)
             fmt: Literal["json_object", "text"] = (
@@ -2470,8 +2536,32 @@ async def execute_engineered_run(
                 exec_status, error_msg = _classify_stage_failure(
                     stage_rec.status, stage_rec.error, eff_model
                 )
+                diag_eng: dict[str, object] = {
+                    "path": "engineered",
+                    "execution_status": exec_status,
+                    "model": eff_model,
+                    "technique": primary.value,
+                    "stage_id": stage_rec.stage_id,
+                    "response_format": fmt,
+                    "max_completion_tokens": max_out,
+                }
+                if stage_rec.finish_reason is not None:
+                    diag_eng["finish_reason"] = stage_rec.finish_reason
+                if ctx.last_provider_failure:
+                    diag_eng.update(ctx.last_provider_failure)
+                logger.warning("Engineered execution failure %s", diag_eng)
     except (ProviderError, ContextExecutionError, ValidationError, TimeoutError) as exc:
         exec_status, error_msg = _format_provider_failure(exc, eff_model)
+        logger.warning(
+            "Engineered execution exception %s",
+            {
+                "path": "engineered",
+                "execution_status": exec_status,
+                "model": eff_model,
+                "technique": primary.value,
+                **(ctx.last_provider_failure or _safe_provider_meta(exc)),
+            },
+        )
 
     snap = ctx.snapshot_budget()
     validation = _minimal_validation(pir, final_text)

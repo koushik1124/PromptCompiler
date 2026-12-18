@@ -276,7 +276,9 @@ export function CompareWorkspace({
               >
                 {isLoading
                   ? "Running raw prompt baseline..."
-                  : "Click Run comparison to execute the unengineered raw prompt baseline."}
+                  : baseline
+                    ? "No baseline response output produced."
+                    : "Click Run comparison to execute the unengineered raw prompt baseline."}
               </p>
             )}
           </div>
@@ -374,7 +376,9 @@ export function CompareWorkspace({
               >
                 {isLoading
                   ? "Running engineered prompt strategy..."
-                  : "Click Run comparison to compare the engineered prompt side by side."}
+                  : compareResult
+                    ? "No engineered response output produced."
+                    : "Click Run comparison to compare the engineered prompt side by side."}
               </p>
             )}
           </div>

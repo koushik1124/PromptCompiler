@@ -1,6 +1,7 @@
 """Single-worker admission control for the four anonymous production routes."""
 
 import asyncio
+import inspect
 import json
 import logging
 import re
@@ -28,7 +29,14 @@ from .engineer import (
     engineer_prompt,
     execute_engineered_run,
 )
-from .providers.base import Completion, GenerationOptions, Provider, ProviderError
+from .providers.base import (
+    Completion,
+    GenerationOptions,
+    InvalidRequestError,
+    Provider,
+    ProviderError,
+    is_length_truncation,
+)
 from .providers.groq import GroqProvider
 from .routing.registry import TechniqueId
 
@@ -139,18 +147,46 @@ class Meter:
         self.attempts += 1
         self.missing += 1
         try:
-            if isinstance(self.delegate, GroqProvider):
+            accepts_options = (
+                "options" in inspect.signature(self.delegate.complete).parameters
+            )
+            if accepts_options:
                 result = await self.delegate.complete(
-                    system, user, schema, options=options
+                    system,
+                    user,
+                    schema,
+                    options=options,  # type: ignore[call-arg]
                 )
             else:
                 result = await self.delegate.complete(system, user, schema)
         except ProviderError as exc:
             self.audit["provider_error"] = exc.category
             self.audit["provider_http"] = exc.status_code
+            entry: dict[str, Any] = {
+                "category": exc.category,
+                "error_type": type(exc).__name__,
+                "http_status": exc.status_code,
+                "attempts": exc.attempts,
+            }
+            if exc.provider_error_code:
+                entry["provider_code"] = exc.provider_error_code
+            if exc.retry_after_seconds is not None:
+                entry["retry_after_seconds"] = exc.retry_after_seconds
+            if exc.rate_limit_headers:
+                entry["rate_limit_headers"] = dict(exc.rate_limit_headers)
+            if isinstance(exc, InvalidRequestError) and exc.local_diagnostic:
+                entry["diagnostic"] = exc.local_diagnostic
+            if options is not None:
+                if options.response_format is not None:
+                    entry["response_format"] = options.response_format
+                if options.max_output_tokens is not None:
+                    entry["max_completion_tokens"] = options.max_output_tokens
+            self.audit.setdefault("provider_failures", []).append(entry)
             # Do not propagate a provider's arbitrary diagnostic text.
             exc.args = ("Provider rejected or could not complete this request.",)
             raise
+        if is_length_truncation(result.finish_reason):
+            self.audit["finish_reason"] = result.finish_reason
         u = result.usage
         if u is None:
             return result
@@ -254,6 +290,7 @@ def public_result(result: RunResponse, audit: dict[str, Any]) -> RunResponse:
             "unsupported_capability": "Required capability unavailable.",
             "validation_failed": "Output failed validation. Check the response against your requirements.",
             "provider_failed": "Provider could not complete the request. Try Instant mode or retry later.",
+            "provider_timeout": "Provider request timed out. Shorten the task or retry later.",
             "output_truncated": "Output truncated. Request a shorter answer.",
         }.get(status, "Execution incomplete. Check the input or try again later.")
 
@@ -269,6 +306,8 @@ def public_result(result: RunResponse, audit: dict[str, Any]) -> RunResponse:
     if result.baseline_comparison:
         base = result.baseline_comparison
         audit["baseline_status"] = base.execution_status
+        if base.error and base.executed_stages:
+            audit["baseline_stage"] = base.executed_stages[-1]
         if base.error:
             updates["baseline_comparison"] = base.model_copy(
                 update={"error": message(base.execution_status)}
@@ -398,7 +437,18 @@ def register_public(
                 status=response.status_code,
                 duration_ms=round((time.monotonic() - start) * 1000),
             )
-            log.info(json.dumps(audit))
+            has_failure = (
+                response.status_code >= 400
+                or "provider_error" in audit
+                or "provider_failures" in audit
+                or audit.get("execution_status")
+                not in (None, "completed", "deterministic", "llm_analyzer")
+                or audit.get("baseline_status") not in (None, "completed")
+            )
+            if has_failure:
+                log.warning(json.dumps(audit))
+            else:
+                log.info(json.dumps(audit))
         response.headers["X-Request-ID"] = audit["request_id"]
         response.headers["Cache-Control"] = "no-store"
         return response

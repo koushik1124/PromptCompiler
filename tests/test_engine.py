@@ -20,6 +20,7 @@ from promptcompiler.pir import PIR
 from promptcompiler.providers.base import (
     Completion,
     FakeProvider,
+    GenerationOptions,
     ProviderError,
     ProviderTimeout,
     Usage,
@@ -34,11 +35,18 @@ class ScriptedProvider:
 
     def __init__(self, responses: list[Completion | ProviderError]) -> None:
         self._iter = iter(responses)
+        self.formats: list[str | None] = []
         self.calls: list[tuple[str, str, dict[str, object]]] = []
 
     async def complete(
-        self, system: str, user: str, schema: dict[str, object]
+        self,
+        system: str,
+        user: str,
+        schema: dict[str, object],
+        *,
+        options: GenerationOptions | None = None,
     ) -> Completion:
+        self.formats.append(options.response_format if options else None)
         self.calls.append((system, user, schema))
         item = next(self._iter)
         if isinstance(item, ProviderError):
@@ -121,6 +129,9 @@ async def test_direct_prompting_call_count_and_constraints() -> None:
     assert res.status == ExecutionStatus.SUCCEEDED
     assert res.budget.actual_provider_attempts == 1
     assert len(provider.calls) == 1
+    assert (
+        provider.call_options[0] and provider.call_options[0].response_format == "text"
+    )
     sys_msg, user_msg, _ = provider.calls[0]
     assert "[PROTECTED CONSTRAINT ENVELOPE]" in sys_msg
     assert "under 50 words" in sys_msg
@@ -170,6 +181,7 @@ async def test_meta_prompting_constraint_preservation_and_fallback() -> None:
     )
     assert res2.status == ExecutionStatus.SUCCEEDED
     assert res2.final_output == "Fallback spec output."
+    assert p2.formats == ["json_object", "text"]
     assert res2.budget.actual_provider_attempts == 2
     assert "using only standard library" in p2.calls[1][0]
 
@@ -217,6 +229,10 @@ async def test_few_shot_relevance_provenance_and_no_held_out_leak() -> None:
     )
     assert res.status == ExecutionStatus.SUCCEEDED
     selection_data = res.artifacts[0].data
+    assert (
+        provider.call_options[0]
+        and provider.call_options[0].response_format == "json_object"
+    )
     assert selection_data["selected_examples"][0]["id"] == "user-invoice-1"
     assert selection_data["selected_examples"][0]["provenance"] == "user_supplied:test"
 
@@ -253,6 +269,9 @@ async def test_contrastive_pair_construction_and_unconstrained_gate() -> None:
     pairs = res.artifacts[0].data["pairs"]
     assert any(p["is_constructed"] is True for p in pairs)
     assert "UNACCEPTABLE OUTPUT TO AVOID" in provider.calls[0][1]
+    assert (
+        provider.call_options[0] and provider.call_options[0].response_format == "text"
+    )
 
     # Unconstrained task without contrastive boundaries -> UNMET_PREREQUISITE
     plain_pir = _pir("Write a poem about clouds.")
@@ -364,6 +383,7 @@ async def test_plan_and_solve_execution() -> None:
     assert res.budget.actual_provider_attempts == 2
     assert len(res.stages) == 2
     assert "Tokenize input" in provider.calls[1][1]
+    assert provider.formats == ["json_object", "text"]
 
 
 async def test_self_consistency_independence_normalization_and_ties() -> None:
@@ -565,6 +585,7 @@ async def test_self_refine_feedback_and_stopping_conditions() -> None:
         ExecutionContext(p_no_change),
     )
     assert r_nc.termination_reason == "no_change_detected"
+    assert p_no_change.formats == ["text", "json_object", "text"]
     assert "UNIQUE_FEEDBACK_ISSUE" in p_no_change.calls[2][1]
 
 

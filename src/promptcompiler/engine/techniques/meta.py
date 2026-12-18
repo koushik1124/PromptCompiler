@@ -21,6 +21,7 @@ from .base import (
     contains_override_injection,
     execute_structured_stage,
     execute_text_stage,
+    final_answer_options,
     finalize_result,
     wrap_untrusted,
 )
@@ -153,6 +154,7 @@ async def run_meta_prompting(
         )
         fb_stage, fb_out = await execute_text_stage(
             ctx=ctx,
+            options=final_answer_options(pir),
             stage_id="meta_fallback_execute",
             name="Protected Direct Fallback Execution",
             messages=(
@@ -205,6 +207,7 @@ async def run_meta_prompting(
     )
     exec_stage, final_out = await execute_text_stage(
         ctx=ctx,
+        options=final_answer_options(pir),
         stage_id="meta_execute_prompt",
         name="Execute Validated Meta-Prompt",
         messages=(

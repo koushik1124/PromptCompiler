@@ -6,6 +6,7 @@ from pydantic import BaseModel, ValidationError
 
 from ...pir import PIR
 from ...providers.base import GenerationOptions, is_length_truncation
+from ...verification import output_contract
 from ..context import ContextExecutionError, ExecutionContext
 from ..contracts import (
     ExecutionStatus,
@@ -160,6 +161,16 @@ def finalize_result(
     )
 
 
+def final_answer_options(pir: PIR) -> GenerationOptions:
+    """Choose the user-facing format independently of the provider default."""
+    contract = output_contract(pir)
+    return GenerationOptions(
+        response_format="json_object"
+        if contract.requires_json and not contract.array_required
+        else "text"
+    )
+
+
 async def execute_text_stage(
     *,
     ctx: ExecutionContext,
@@ -253,11 +264,9 @@ async def execute_structured_stage(
         )
         for idx, m in enumerate(messages)
     )
-    eff_options = (
-        options.model_copy(update={"response_format": "json_object"})
-        if options is not None and options.response_format == "text"
-        else options
-    )
+    eff_options = options or GenerationOptions()
+    if eff_options.response_format in (None, "text"):
+        eff_options = eff_options.model_copy(update={"response_format": "json_object"})
     try:
         completion, est_in = await ctx.call(
             stage_id,

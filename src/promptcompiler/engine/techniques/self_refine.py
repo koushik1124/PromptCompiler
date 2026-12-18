@@ -18,6 +18,7 @@ from .base import (
     build_supplied_context,
     execute_structured_stage,
     execute_text_stage,
+    final_answer_options,
     finalize_result,
     norm_text,
     wrap_untrusted,
@@ -56,6 +57,7 @@ async def run_self_refine(
     # Stage 1: Initial draft
     draft_stage, current_draft = await execute_text_stage(
         ctx=ctx,
+        options=final_answer_options(pir),
         stage_id="sr_initial_draft",
         name="Generate Initial Draft",
         messages=(
@@ -177,6 +179,7 @@ async def run_self_refine(
 
         ref_stage, refined_text = await execute_text_stage(
             ctx=ctx,
+            options=final_answer_options(pir),
             stage_id=f"sr_refine_{iteration}",
             name=f"Refine Draft Iteration {iteration}",
             messages=(

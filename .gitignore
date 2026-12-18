@@ -12,3 +12,7 @@ dist/
 .*_cache/
 .coverage
 /.pir-diagnostics/
+frontend/node_modules/
+frontend/.env
+frontend/.env.*
+!frontend/.env.example

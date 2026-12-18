@@ -1,5 +1,6 @@
 import asyncio
 import json
+import re
 import secrets
 from collections.abc import Callable
 from datetime import UTC, datetime
@@ -110,10 +111,42 @@ def _extract_provider_error_info(
     if not isinstance(err, dict):
         return None, ""
     raw_code = err.get("code") or err.get("type")
-    code = _sanitize(str(raw_code), key) if raw_code else None
+    code = (
+        raw_code
+        if isinstance(raw_code, str)
+        and re.fullmatch(r"[a-zA-Z0-9_.-]{1,80}", raw_code)
+        and key not in raw_code
+        and not raw_code.startswith(("gsk_", "sk-"))
+        else None
+    )
     raw_msg = err.get("message")
-    msg = _sanitize(str(raw_msg), key).casefold() if raw_msg else ""
+    msg = _sanitize(raw_msg, key).casefold() if isinstance(raw_msg, str) else ""
     return code, msg
+
+
+def _request_diagnostic(message: str) -> str:
+    # Provider messages can echo prompts or failed generations. Keep only
+    # diagnostic vocabulary, never arbitrary quoted values or response fields.
+    vocabulary = (
+        "a an the and of for to in with when using must be is are not valid invalid "
+        "unsupported supported required missing expected at least one contain word "
+        "some form use this model does support cannot used together request too large "
+        "maximum context length exceeded limit tokens less than greater equal positive "
+        "messages message role content system user assistant empty string array number "
+        "parameter value property schema response_format json_object json_schema json "
+        "max_tokens max_completion_tokens temperature top_p reasoning_effort "
+        "failed generate validate please adjust your prompt see failed_generation "
+        "more details"
+    )
+    allowed = set(vocabulary.split())
+    prefix = re.split(
+        r"[<{]|\b(?:reasoning|chain.of.thought|authorization|bearer|api[_ -]?key)\b|"
+        r"failed[_ ]generation\s*[:=]",
+        message,
+        maxsplit=1,
+    )[0]
+    words = re.findall(r"\w+", prefix)
+    return " ".join(w if w in allowed else "[redacted]" for w in words) or "unavailable"
 
 
 def _classify_http_error(
@@ -193,7 +226,7 @@ def _classify_http_error(
             retryable=False,
         )
     if 400 <= status < 500:
-        return InvalidRequestError(
+        rejection = InvalidRequestError(
             f"Invalid request ({summary})",
             status_code=status,
             provider_error_code=code,
@@ -201,6 +234,8 @@ def _classify_http_error(
             attempts=attempt,
             retryable=False,
         )
+        rejection.local_diagnostic = _request_diagnostic(err_msg)
+        return rejection
     return UnknownProviderError(
         f"Unknown provider failure ({summary})",
         status_code=status,

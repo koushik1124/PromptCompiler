@@ -88,7 +88,11 @@ def _resolve_runtime_security(
         origins = cors_origins
     else:
         raw_cors = env.get("CORS_ALLOWED_ORIGINS", "")
-        origins = tuple(o.strip() for o in raw_cors.split(",") if o.strip())
+        origins = (
+            tuple(o.strip() for o in raw_cors.split(",") if o.strip())
+            if raw_cors.strip()
+            else ("http://localhost:5173", "http://127.0.0.1:5173")
+        )
 
     return limits, origins
 

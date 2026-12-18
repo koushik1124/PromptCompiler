@@ -21,6 +21,7 @@ from .base import (
     contains_override_injection,
     execute_structured_stage,
     execute_text_stage,
+    final_answer_options,
     finalize_result,
     wrap_untrusted,
 )
@@ -168,6 +169,7 @@ async def run_plan_and_solve(
     )
     exec_stage, final_out = await execute_text_stage(
         ctx=ctx,
+        options=final_answer_options(pir),
         stage_id="ps_execute_plan",
         name="Execute Validated Plan",
         messages=exec_messages,

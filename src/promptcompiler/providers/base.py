@@ -87,6 +87,7 @@ class InvalidRequestError(ProviderError):
     """Permanent HTTP 4xx client/request rejection."""
 
     default_category = "invalid_request"
+    local_diagnostic: str | None = None
 
 
 class ModelUnavailableError(ProviderError):

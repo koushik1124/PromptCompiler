@@ -781,10 +781,28 @@ async def test_intelligent_prompt_construction_and_selection_improvements(
             finish_reason="stop",
         )
     )
-    direct_run = await execute_engineered_run(
+    # Unresolved placeholder in engineered_prompt without context MUST block execution (0 provider calls)
+    blocked_placeholder_run = await execute_engineered_run(
         RunRequest(
             prompt="Debug the attached Python script.",
             engineered_prompt="Custom engineered debugging prompt [PASTE PYTHON SCRIPT HERE]",
+            use_llm_analysis=True,
+        ),
+        direct_run_prov,
+    )
+    assert blocked_placeholder_run.execution_status == "clarification_required"
+    assert blocked_placeholder_run.provider_calls == 0
+    assert (
+        blocked_placeholder_run.error
+        and "placeholder" in blocked_placeholder_run.error.lower()
+    )
+
+    # Providing real input in context allows execution with 1 downstream call and 0 analysis calls
+    direct_run = await execute_engineered_run(
+        RunRequest(
+            prompt="Debug the attached Python script.",
+            context=("def divide(a, b): return a / b",),
+            engineered_prompt="Custom engineered debugging prompt: review context script",
             use_llm_analysis=True,
         ),
         direct_run_prov,
@@ -1077,3 +1095,160 @@ async def test_construction_validation_rejects_empty_truncated_and_private_reaso
     assert res.engineered_prompt is not None
     assert "Plan-and-Solve" in res.engineered_prompt
     assert any("deterministic fallback" in lim.lower() for lim in res.limitations)
+
+
+async def test_proportionality_intent_preservation_and_domain_guidance() -> None:
+    # 1. Short recruiter follow-up message -> concise Direct Prompting without email/subject or arbitrary word bloat
+    recruiter = await engineer_prompt(
+        EngineerRequest(
+            prompt="Write a short recruiter follow-up message after our interview."
+        )
+    )
+    assert recruiter.selected_techniques == (TechniqueId.DIRECT_PROMPTING,)
+    assert recruiter.engineered_prompt is not None
+    assert len(recruiter.engineered_prompt) < 240
+    assert "subject line" not in recruiter.engineered_prompt.lower()
+    assert "act as" not in recruiter.engineered_prompt.lower()
+
+    # In assisted mode, simple recruiter message skips Call 2 (total_calls=1)
+    recruiter_llm = FakeProvider(
+        Completion(
+            json.dumps(
+                {
+                    "primary_objective": "Write a short recruiter follow-up message after our interview.",
+                    "task_category": "writing",
+                    "task_complexity": "simple",
+                    "expected_output": None,
+                    "essential_constraints": [],
+                    "missing_information": [],
+                    "clarification_questions": [],
+                    "optional_clarifications": [],
+                    "clarification_required": False,
+                    "characteristics": {
+                        "multi_step_reasoning": False,
+                        "sequential_dependencies": False,
+                        "structured_output": False,
+                        "creative_generation": False,
+                        "has_negative_constraints": False,
+                        "has_examples": False,
+                        "needs_verification": False,
+                        "needs_external_facts": False,
+                        "already_clear_and_effective": True,
+                    },
+                }
+            ),
+            Usage(prompt_tokens=90, completion_tokens=45),
+            finish_reason="stop",
+        )
+    )
+    recruiter_assisted = await engineer_prompt(
+        EngineerRequest(
+            prompt="Write a short recruiter follow-up message after our interview.",
+            use_llm_analysis=True,
+        ),
+        provider=recruiter_llm,
+    )
+    assert recruiter_assisted.construction_source == "skipped"
+    assert recruiter_assisted.engineering_usage.total_calls == 1
+
+    # 2. Already effective Python review prompt (inline vs missing function)
+    py_inline = await engineer_prompt(
+        EngineerRequest(
+            prompt="Review this Python function for edge cases: def add(a, b): return a + b"
+        )
+    )
+    assert py_inline.selected_techniques == (TechniqueId.DIRECT_PROMPTING,)
+    assert py_inline.engineered_prompt is not None
+    assert "[PASTE" not in py_inline.engineered_prompt
+
+    py_missing = await engineer_prompt(
+        EngineerRequest(prompt="Review this Python function.")
+    )
+    assert py_missing.detected_intent.clarification_required is False
+    assert py_missing.engineered_prompt is not None
+    assert "[PASTE PYTHON FUNCTION HERE]" in py_missing.engineered_prompt
+
+    # 3. Missing PDF & Dataset produce exact reusable placeholders and resist false LLM blocking
+    pdf_res = await engineer_prompt(
+        EngineerRequest(prompt="Summarize the attached PDF.")
+    )
+    assert pdf_res.detected_intent.clarification_required is False
+    assert pdf_res.engineered_prompt is not None
+    assert "[ATTACH OR PASTE DOCUMENT]" in pdf_res.engineered_prompt
+
+    ds_res = await engineer_prompt(EngineerRequest(prompt="Analyze this dataset."))
+    assert ds_res.detected_intent.clarification_required is False
+    assert ds_res.engineered_prompt is not None
+    assert "[PROVIDE DATASET HERE]" in ds_res.engineered_prompt
+
+    # False LLM clarification_required=true for missing PDF must not block reusable prompt construction
+    false_block_prov = _DispatchProvider(
+        dispatcher={
+            "Prompt Engineering compiler": "Summarize the document cleanly.\n\nInput Material:\n[ATTACH OR PASTE DOCUMENT]"
+        },
+        default_text=json.dumps(
+            {
+                "primary_objective": "Summarize the attached PDF.",
+                "task_category": "writing",
+                "task_complexity": "simple",
+                "expected_output": "Concise summary",
+                "essential_constraints": [],
+                "missing_information": ["PDF file was not attached."],
+                "clarification_questions": ["Please attach the PDF."],
+                "optional_clarifications": [],
+                "clarification_required": True,
+                "characteristics": {
+                    "multi_step_reasoning": False,
+                    "sequential_dependencies": False,
+                    "structured_output": False,
+                    "creative_generation": False,
+                    "has_negative_constraints": False,
+                    "has_examples": False,
+                    "needs_verification": False,
+                    "needs_external_facts": False,
+                    "already_clear_and_effective": False,
+                },
+            }
+        ),
+    )
+    pdf_assisted = await engineer_prompt(
+        EngineerRequest(prompt="Summarize the attached PDF.", use_llm_analysis=True),
+        provider=false_block_prov,
+    )
+    assert pdf_assisted.detected_intent.clarification_required is False
+    assert pdf_assisted.optional_clarifications
+    assert pdf_assisted.engineered_prompt is not None
+    assert "[ATTACH OR PASTE DOCUMENT]" in pdf_assisted.engineered_prompt
+
+    # 4. Informal RAG application request -> SOFTWARE, no fake external_facts, includes grounding discipline
+    rag = await engineer_prompt(
+        EngineerRequest(
+            prompt="Help me design a RAG app for internal policies with page citations."
+        )
+    )
+    assert rag.task_category == Category.SOFTWARE
+    assert rag.detected_intent.characteristics.needs_external_facts is False
+    assert rag.engineered_prompt is not None
+    assert "retrieval relevance" in rag.engineered_prompt.lower()
+    assert "page citations" in rag.engineered_prompt.lower()
+
+    # 5. Creative video generation -> directly usable prompt without bloat
+    creative = await engineer_prompt(
+        EngineerRequest(prompt="Create a cinematic advertisement for a sports car.")
+    )
+    assert creative.task_category == Category.VIDEO
+    assert creative.engineered_prompt is not None
+    assert "[PASTE" not in creative.engineered_prompt
+
+    # 6. Genuinely ambiguous & contradictory prompts still block cleanly
+    ambig = await engineer_prompt(EngineerRequest(prompt="Write something."))
+    assert ambig.detected_intent.clarification_required is True
+    assert ambig.engineered_prompt is None
+
+    contradict = await engineer_prompt(
+        EngineerRequest(
+            prompt="Write a summary using at most 15 words and at least 80 words."
+        )
+    )
+    assert contradict.detected_intent.clarification_required is True
+    assert contradict.engineered_prompt is None

@@ -6,6 +6,7 @@ from datetime import UTC, datetime
 from ..providers.base import (
     Completion,
     GenerationOptions,
+    InvalidRequestError,
     Provider,
     ProviderError,
     Usage,
@@ -61,6 +62,7 @@ class ExecutionContext:
         self._calls_missing_usage = 0
         self._locally_blocked = 0
         self._events: list[ExecutionEvent] = []
+        self.local_rejection: dict[str, object] | None = None
         self._last_attempt_started_at: float | None = None
 
     def cancel(self, reason: str = "Cancelled by caller") -> None:
@@ -319,6 +321,18 @@ class ExecutionContext:
                 )
             raise
         except ProviderError as exc:
+            if isinstance(exc, InvalidRequestError) and isinstance(
+                active_provider, GroqProvider
+            ):
+                self.local_rejection = {
+                    "failed_stage": stage_id,
+                    "http_status": exc.status_code,
+                    "provider_code": exc.provider_error_code,
+                    "message": exc.local_diagnostic,
+                    "response_format": effective_options.response_format
+                    or active_provider.settings.response_format,
+                    "max_completion_tokens": eff_max_out,
+                }
             if exc.category == "global_budget_stop":
                 async with self._lock:
                     self._reserved_attempts -= reserved_for_call

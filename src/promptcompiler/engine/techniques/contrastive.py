@@ -19,6 +19,7 @@ from .base import (
     build_constraint_envelope,
     build_supplied_context,
     execute_text_stage,
+    final_answer_options,
     finalize_result,
     wants_structured_json,
     wrap_untrusted,
@@ -147,6 +148,7 @@ async def run_contrastive_prompting(
     )
     stage, output = await execute_text_stage(
         ctx=ctx,
+        options=final_answer_options(pir),
         stage_id="contrastive_execute",
         name="Execute With Contrastive Pairs",
         messages=(

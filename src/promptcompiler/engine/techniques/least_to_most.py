@@ -20,6 +20,7 @@ from .base import (
     build_supplied_context,
     execute_structured_stage,
     execute_text_stage,
+    final_answer_options,
     finalize_result,
     wrap_untrusted,
 )
@@ -305,6 +306,7 @@ async def run_least_to_most(
     )
     synth_stage, final_out = await execute_text_stage(
         ctx=ctx,
+        options=final_answer_options(pir),
         stage_id="ltm_synthesize",
         name="Synthesize Final Answer",
         messages=synth_messages,
